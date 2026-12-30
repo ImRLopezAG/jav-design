@@ -152,9 +152,23 @@ export async function checkInspector({ editor, url, send, reply, lastState, open
     await page.eval("document.querySelector('iframe').src='/opened.html'; true");
     await until("marco navegado", async () => !(await inspect())?.locked);
     assert.equal((await command({ type: "capture:zoom", mode: 100 }, "capture:zoomChanged")).ok, true);
-    const resizedWidth = natural === 460 ? 440 : 460;
-    await send({ type: "capture:viewRect", x: 80, y: 130, w: resizedWidth, h: 520 });
-    await until("ancho natural tras quitar la escala", async () => await page.eval("innerWidth") === resizedWidth);
+    // Desde 3f68e963 la vista siempre tiene dispositivo («Escritorio» al abrir; `capture:device` no admite quitarlo):
+    // al 100 % el ancho lógico sigue siendo el del dispositivo y el alto emulado llena el panel a escala 1. Un cambio
+    // de rectángulo debe mover el alto, nunca el ancho. La referencia es el último rectángulo publicado por el socket
+    // (la barra real también publica el suyo) y debe mantenerse 400 ms.
+    const resizedWidth = 460;
+    const resizedHeight = await page.eval<number>("innerHeight") === 520 ? 540 : 520;
+    await send({ type: "capture:viewRect", x: 80, y: 130, w: resizedWidth, h: resizedHeight });
+    let settledSince = 0;
+    const settled = await until("alto emulado del panel al 100 %", async () => {
+      const rect = await editor.eval<{ w: number; h: number } | null>("window.__f4.viewRect ?? null");
+      const size = await page.eval<[number, number]>("[innerWidth, innerHeight]");
+      const preview = (await lastState())?.preview as { mode?: unknown; scale?: number } | undefined;
+      if (!rect || size[0] !== natural || size[1] !== Math.round(rect.h) || preview?.mode !== 100 || preview.scale !== 1) { settledSince = 0; return undefined; }
+      settledSince ||= Date.now();
+      return Date.now() - settledSince >= 400 ? { rect, size } : undefined;
+    });
+    assert.equal(settled.size[0], natural, "el ancho lógico del dispositivo no depende del panel");
     await page.eval(`(() => {
       const host = document.createElement('aside');
       Object.assign(host.style, {position:'fixed', left:'16px', top:'16px', zIndex:'9999'});
@@ -209,7 +223,7 @@ export async function checkInspector({ editor, url, send, reply, lastState, open
       const setting = (await lastState())?.preview as {scale:number;mode:unknown;width:number} | undefined;
       return setting?.mode === "fit" && setting.width === 768 && setting.scale < 1 ? setting.scale : undefined;
     });
-    return { naturalWidth: natural, resizedWidth, movingDeepControl: true, replacedAncestorRejected: true, bitmap, dpr, previewScales: [.5,.75,"fit"], path: trail.path, exactVector: [saved.width, saved.height], staleRejected: true, browseLink: true, keyboardExactPath: true, frameHostInvalidated: true, rotatedBorderBox: geometry.width,
+    return { naturalWidth: natural, resizedWidth, resizedHeight: settled.size[1], movingDeepControl: true, replacedAncestorRejected: true, bitmap, dpr, previewScales: [.5,.75,"fit"], path: trail.path, exactVector: [saved.width, saved.height], staleRejected: true, browseLink: true, keyboardExactPath: true, frameHostInvalidated: true, rotatedBorderBox: geometry.width,
       rotatedGeometry: { ...geometry, importedWidth: turnedFrame.width, importedHeight: turnedFrame.height },
       fitWidth: 768, fitScale: fitted };
   } catch (err) {

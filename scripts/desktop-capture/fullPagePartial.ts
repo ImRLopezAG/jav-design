@@ -29,6 +29,7 @@ interface Source {
   rows: { id: string; top: number; height: number }[];
 }
 interface Context {
+  editor: Page;
   fixture: string;
   origin: string;
   send(message: Message): Promise<{ ref: string }>;
@@ -45,6 +46,17 @@ async function waitFor<T>(label: string, read: () => Promise<T | false>, timeout
     await delay(25);
   }
   throw new Error("Tiempo agotado: " + label);
+}
+
+/**
+ * Viewport lógico esperado con «Ajustar» (por defecto desde 3f68e963, `server/web/previewZoom.ts`): el ancho del
+ * dispositivo, o el del panel si es más ancho (escala 1, sin franja vacía); el alto llena el panel a esa escala.
+ */
+export function fittedViewport(device: keyof typeof WEB_DEVICES, rect: { w: number; h: number }) {
+  const logical = WEB_DEVICES[device].width;
+  const width = rect.w > logical ? Math.round(rect.w) : logical;
+  const scale = Math.min(1, rect.w / width);
+  return { width, scale, height: Math.max(200, Math.min(10_000, Math.round(rect.h / scale))) };
 }
 
 const readSource = (page: Page) => page.eval<Source>("window.m4Partial.read()");
@@ -104,7 +116,7 @@ function assertCoverage(raw: unknown, reason: PagePartialReason) {
   return coverage;
 }
 
-export async function checkFullPagePartial({ fixture, origin, send, reply, lastState, openPage }: Context) {
+export async function checkFullPagePartial({ editor, fixture, origin, send, reply, lastState, openPage }: Context) {
   async function command(body: Message, response: string) {
     return (await reply(response, (await send(body)).ref)).m;
   }
@@ -118,6 +130,7 @@ export async function checkFullPagePartial({ fixture, origin, send, reply, lastS
     const body = await res.json() as { result: { nodes: JavNode[] } };
     return body.result.nodes;
   }
+  const VIEW_RECT = { x: 100, y: 100, w: 800, h: 600 };
   const rootIds = async () => (await readNodes(0)).map(({ id }) => id);
   // La misma conexión ya ha enviado tomas desde la barra real.
   let operationSeq = Date.now();
@@ -175,14 +188,36 @@ export async function checkFullPagePartial({ fixture, origin, send, reply, lastS
     const state = await lastState();
     return state?.state === "open" && state.embedded === true;
   });
-  await send({ type: "capture:viewRect", x: 100, y: 100, w: 800, h: 600 });
+  // Con «Ajustar» el alto emulado es `alto del panel ÷ escala`: en el lateral (≈ 457 px a 1440) pasaría de 2500 px y la
+  // fila diferida 006 del fixture ya estaría a la vista. Ampliado, la barra real publica un panel ancho y bajo.
+  await waitFor("navegador ampliado", () => editor.eval<boolean>(`(() => {
+    if (document.querySelector('button[aria-label="Volver junto al lienzo"][aria-pressed="true"]')) return true;
+    document.querySelector('button[aria-label="Ampliar navegador"]')?.click(); return false;
+  })()`));
+  await send({ type: "capture:viewRect", ...VIEW_RECT });
   const results = [];
   for (const device of ["desktop", "mobile"] as const) {
     assert.equal((await command({ type: "capture:device", device }, "capture:deviceChanged")).ok, true);
     const lazyFast = await withSource("lazy", async (page, generation) => {
+      // La barra real del editor también publica su rectángulo por el mismo socket y el servidor aplica el último.
+      // La referencia es ese último rectángulo: viewport y estado deben coincidir con su encaje durante 400 ms.
+      let expected = fittedViewport(device, VIEW_RECT), seen = "", since = 0;
+      await waitFor(`viewport encajado de ${device}`, async () => {
+        const rect = await editor.eval<{ w: number; h: number } | null>("window.__f4.viewRect ?? null");
+        if (!rect) return false;
+        expected = fittedViewport(device, rect);
+        const preview = (await lastState())?.preview as { mode?: string; scale?: number; width?: number } | undefined;
+        const now = JSON.stringify([await page.eval<string>("innerWidth + 'x' + innerHeight"), preview?.mode, preview?.width,
+          preview?.scale && Math.round(preview.scale * 1000), rect]);
+        const want = JSON.stringify([`${expected.width}x${expected.height}`, "fit", expected.width, Math.round(expected.scale * 1000), rect]);
+        if (now !== want) { seen = now; since = 0; return false; }
+        if (!since) since = performance.now();
+        return performance.now() - since >= 400;
+      }).catch((error: Error) => { throw new Error(`${error.message} · visto ${seen} · esperado ${JSON.stringify(expected)}`); });
       const before = await startAt(page, 216);
-      assert.equal(before.width, WEB_DEVICES[device].width);
-      assert.equal(before.height, WEB_DEVICES[device].height);
+      assert.equal(before.width, expected.width);
+      assert.ok(before.width >= WEB_DEVICES[device].width);
+      assert.equal(before.height, expected.height);
       assert.equal(before.focus, "focus");
       assert.deepEqual(before.selection, [0, 8, "Cabecera"]);
       assert.equal(before.loading, "lazy");

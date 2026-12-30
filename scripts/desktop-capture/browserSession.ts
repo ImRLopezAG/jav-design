@@ -11,7 +11,7 @@ const SLOT = "[data-capture-view]";
 const SLOT_READY = SLOT + ":not([data-view-hidden])";
 const ADDRESS = SLOT_READY + " [data-capture-address]";
 const BAR = '[role="group"][aria-label="Navegador de captura"]';
-const TOOL = 'button[aria-label="Navegador web"]';
+const TOOL = 'button[aria-label="Frame web"]';
 const CLOSE = SLOT + ' button[aria-label="Cerrar navegador de captura"]';
 const PRIMARY = SLOT_READY + " [data-capture-primary]";
 
@@ -87,7 +87,13 @@ export async function checkBrowserSession({ editor, url, openPage, documentReque
     return result;
   }
   async function open() {
-    await action(TOOL, "capture:opened");
+    // El botón del globo crea un frame web desde 82f06c9f y solo cierra el lateral si ya está abierto: el navegador
+    // lateral se abre como Archivo › «Capturar web…» del escritorio, con su evento fijo.
+    const mark = (await received()).length;
+    await until("botón «Frame web» disponible", () => editor.eval<boolean>(`!!document.querySelector(${JSON.stringify(TOOL)})`));
+    await editor.eval(`(window.dispatchEvent(new CustomEvent("jav:capture-web")), true)`);
+    const opened = await until("capture:opened", async () => (await received()).slice(mark).find(x => x.m.type === "capture:opened")?.m);
+    assert.equal(opened.ok, true, JSON.stringify(opened));
     await until("barra dentro del panel integrado", () => editor.eval<boolean>(
       `!!document.querySelector(${JSON.stringify(`${SLOT_READY} ${BAR} [data-capture-address]`)})`,
     ));
@@ -151,7 +157,7 @@ export async function checkBrowserSession({ editor, url, openPage, documentReque
     timeOrigin: first.state.timeOrigin, text: LIVE_TEXT, tab: "ok", local: "ok", persistentCookie: true, sessionCookie: true,
   });
   assert.equal(documentRequests(), 1, "Una sola navegación inicial al fixture");
-  check("el primer clic abre el panel sin montar barra flotante", !await editor.eval<boolean>("window.__sessionFloating"));
+  check("la primera apertura monta el panel sin barra flotante", !await editor.eval<boolean>("window.__sessionFloating"));
 
   await close();
   await open();

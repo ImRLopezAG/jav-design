@@ -481,6 +481,12 @@ const WS_HOOK = `(() => {
       try {
         if (new URL(String(url), location.href).pathname === "/ws") {
           window.__f4.ws = this;
+          // Último rectángulo publicado por este socket (barra real o prueba): el servidor aplica el último que llega.
+          const sendNative = this.send.bind(this);
+          this.send = (data) => {
+            try { const m = JSON.parse(data); if (m && m.type === "capture:viewRect") window.__f4.viewRect = { x: m.x, y: m.y, w: m.w, h: m.h }; } catch {}
+            return sendNative(data);
+          };
           this.addEventListener("message", (e) => {
             try {
               const m = JSON.parse(e.data);
