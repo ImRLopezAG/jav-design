@@ -34,7 +34,15 @@ const ptr = (p: S8Page, type: string, x: number, y: number, clicks = 1) =>
   p.send("Input.dispatchMouseEvent", { type, x, y, button: type === "mouseMoved" ? "none" : "left", buttons: type === "mousePressed" ? 1 : 0, clickCount: type === "mouseMoved" ? 0 : clicks, pointerType: "mouse" });
 
 async function dblclick(p: S8Page, id: string) {
-  const at = await p.eval<{ x: number; y: number } | null>(`(() => { const r = document.querySelector('[data-jav-world] [data-jav-id="${id}"]')?.getBoundingClientRect(); return r ? { x: r.left + Math.min(20, r.width / 2), y: r.top + r.height / 2 } : null; })()`);
+  const read = () => p.eval<{ x: number; y: number } | null>(`(() => { const r = document.querySelector('[data-jav-world] [data-jav-id="${id}"]')?.getBoundingClientRect(); return r ? { x: r.left + Math.min(20, r.width / 2), y: r.top + r.height / 2 } : null; })()`);
+  // Tras cargar, el lienzo aún se encaja: se espera a que la capa deje de moverse para no pulsar donde ya no está.
+  let at = await read();
+  for (let i = 0, still = 0; i < 40 && still < 3; i++) {
+    await p.wait(100);
+    const next = await read();
+    still = JSON.stringify(next) === JSON.stringify(at) ? still + 1 : 0;
+    at = next;
+  }
   if (!at) return false;
   await ptr(p, "mouseMoved", at.x, at.y);
   for (const clicks of [1, 2]) {
@@ -161,7 +169,8 @@ export function statesU9RichText(ctx: S8Ctx): Record<string, S8State> {
             ctx.expect(name, await until(p, `!!document.querySelector('[data-jav-world] [data-jav-run-href="https://jav.design"]')`), "tras recargar se ven los tramos guardados");
 
             // En estrecho la instancia queda fuera de la vista: este paso usa el ancho normal y luego vuelve.
-            if (narrow) { await p.viewport(); await p.wait(300); }
+            // Encajar otra vez: con el zoom del ancho estrecho, la etiqueta de otra capa tapa este texto.
+            if (narrow) { await p.viewport(); await p.wait(300); await key(p, "!", "Digit1", 49, undefined, 8); await p.wait(300); }
             // 6. Instancia: formato propio en su texto (override con texto y tramos).
             ctx.expect(name, await dblclick(p, "u9-inst/u9-card-title"), "se edita el texto de la instancia");
             await p.eval(select(7, 11));
@@ -553,6 +562,58 @@ export function statesU9RichText(ctx: S8Ctx): Record<string, S8State> {
           await p.wait(700);
           ctx.expect(name, (await p.eval<string>(shown)) === want, `⌘B deja el texto en ${want} (${JSON.stringify(await bold())})`);
         }
+      } finally {
+        await ctx.rpc("openDocument", { id: previous }).catch(() => null);
+      }
+    },
+  };
+  // La barra con el ratón: antes el clic llegaba al lienzo, el texto perdía el foco y el enlace no se podía poner.
+  states["u9-text-mouse"] = {
+    about: "U9: negrita y enlace con el ratón desde la barra del texto, y pegar una dirección completa",
+    timeout: 45_000,
+    run: async (p) => {
+      const name = "u9-text-mouse";
+      const previous = (await ctx.rpc<{ active: string }>("listDocuments", {})).active;
+      const { id: docId } = await ctx.rpc<{ id: string }>("createDocument", { name: "shot-u9-mouse", template: "blank" });
+      const press = async (label: string) => {
+        const at = await p.eval<{ x: number; y: number } | null>(`(() => { const b = [...(${BAR}?.querySelectorAll('button') ?? [])].find((x) => x.textContent.includes(${JSON.stringify(label)})); if (!b) return null; const r = b.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+        if (!at) return false;
+        await ptr(p, "mouseMoved", at.x, at.y);
+        await ptr(p, "mousePressed", at.x, at.y);
+        // Una persona mantiene el botón un instante: da tiempo a que un foco perdido cierre la edición antes del clic.
+        await p.wait(400);
+        const kept = await p.eval<boolean>(`!!${EDITOR} && !!${BAR}`);
+        await ptr(p, "mouseReleased", at.x, at.y);
+        await p.wait(200);
+        return kept;
+      };
+      const runs = async (want: unknown) => {
+        let last = "";
+        for (let i = 0; i < 30; i++) {
+          last = JSON.stringify((await ctx.rpc<{ nodes: Node[] }>("getNodes", { docId, ids: ["m-text"], detail: "full" })).nodes[0]?.textRuns ?? null);
+          if (last === JSON.stringify(want)) return true;
+          await p.wait(150);
+        }
+        ctx.notes[name] = last;
+        return false;
+      };
+      try {
+        await ctx.rpc("batch", { docId, ops: [{ op: "insert", node: { id: "m-frame", type: "frame", x: 40, y: 40, width: 480, height: 300, fill: "#ffffff", children: [
+          { id: "m-text", type: "text", x: 30, y: 120, width: 420, fontSize: 28, color: "#7c3aed", text: "Hola mundo" }] } }], agent: "ui-shots" });
+        await p.reload();
+        ctx.expect(name, await until(p, `!!document.querySelector('[data-jav-world] [data-jav-id="m-text"]')`), "el texto aparece");
+        ctx.expect(name, await dblclick(p, "m-text"), "se edita el texto");
+        await p.eval(select(0, 4));
+        await p.wait(150);
+        ctx.expect(name, await press("Negrita") && await runs([{ start: 0, end: 4, bold: true }]), "clic en Negrita");
+        ctx.expect(name, await p.eval<boolean>(`!!${EDITOR} && document.activeElement === ${EDITOR}`), "el foco sigue en el texto");
+        await p.eval(select(5, 10));
+        await p.wait(150);
+        ctx.expect(name, await press("Enlace…"), "clic en Enlace…");
+        ctx.expect(name, await until(p, `document.activeElement?.getAttribute('aria-label') === 'Dirección del enlace'`), "se abre el campo con el foco");
+        await p.send("Input.insertText", { text: "https://example.com" });
+        await ctx.shotAs(p, `${name}-link`);
+        ctx.expect(name, await press("Aplicar") && await runs([{ start: 0, end: 4, bold: true }, { start: 5, end: 10, href: "https://example.com" }]), `el enlace se guarda sin duplicar el prefijo (${ctx.notes[name] ?? ""})`);
       } finally {
         await ctx.rpc("openDocument", { id: previous }).catch(() => null);
       }

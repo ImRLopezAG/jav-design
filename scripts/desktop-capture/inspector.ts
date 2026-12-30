@@ -30,7 +30,8 @@ export async function checkInspector({ editor, url, send, reply, lastState, open
     const el = document.querySelector(${JSON.stringify(selector)}); if (!el || el.disabled || el.getAttribute('aria-disabled') === 'true') return false;
     el.click(); return true;
   })()`));
-  await clicked('[aria-label="Navegador web"]');
+  // El botón «Frame web» ya no abre el navegador lateral: se abre como lo hace el menú del escritorio.
+  await editor.eval(`window.dispatchEvent(new Event("jav:capture-web"))`);
   await until("vista abierta", async () => { const s = await lastState(); return s?.embedded === true && s.state === "open"; });
   const navigation = await command({ type: "capture:navigate", url }, "capture:navigated");
   assert.equal(navigation.ok, true, JSON.stringify(navigation));

@@ -80,7 +80,7 @@ export async function checkSelectedCard({ editor, openGuest, navigate, origin, d
     assert.ok(ack.ok && ack.revision, JSON.stringify(ack));
     return ack.revision;
   };
-  await click(editor, button("Navegador web"));
+  await editor.eval(`window.dispatchEvent(new Event("jav:capture-web"))`);
   await waitFor("vista integrada", () => editor.eval<boolean>("window.__f4.msgs.some(x => x.m.type === 'capture:state' && x.m.embedded && x.m.state === 'open')"));
   await navigate();
   const guest = await openGuest();

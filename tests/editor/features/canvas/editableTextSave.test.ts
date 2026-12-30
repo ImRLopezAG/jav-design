@@ -189,3 +189,11 @@ test("un texto vacío que otra ventana rellenó no se borra: se ve antes de envi
   assert.throws(() => applyOps(other, plan.ops), /cambió mientras lo editabas/);
   assert.equal(planTextSave(other, "vacio", EMPTY, EMPTY, true), null);
 });
+
+test("pegar una dirección completa tras el prefijo del campo no lo duplica", async () => {
+  const { linkInput } = await import("../../../../src/editor/features/canvas/editableTextSave.ts");
+  for (const [typed, want] of [
+    ["https://https://example.com", "https://example.com"], ["https://http://a.b", "http://a.b"], ["https://mailto:a@b.c", "mailto:a@b.c"],
+    ["https://#ancla", "#ancla"], ["https:///ruta", "/ruta"], [" https://example.com/https://x ", "https://example.com/https://x"], ["https://", "https://"],
+  ]) assert.equal(linkInput(typed!), want);
+});

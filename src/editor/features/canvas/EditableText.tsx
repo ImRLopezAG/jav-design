@@ -11,7 +11,7 @@ import { useEditor } from "../../state/store.ts";
 import { textStyleKey } from "../../state/transformActions.ts";
 import { pushToast } from "../../state/toasts.ts";
 import { editorText, paintRuns, readSelection, writeSelection } from "./richTextDom.ts";
-import { acceptedBase, confirmedState, editKind, reconcileConfirmed, UNCERTAIN_SAVE, nextGeneration, pinCurrent, planTextSave, sameState, TextEditHistory, type EditKind, type HistoryEntry, type TextEditPin } from "./editableTextSave.ts";
+import { acceptedBase, confirmedState, editKind, LINK_PREFIX, linkInput, reconcileConfirmed, UNCERTAIN_SAVE, nextGeneration, pinCurrent, planTextSave, sameState, TextEditHistory, type EditKind, type HistoryEntry, type TextEditPin } from "./editableTextSave.ts";
 import css from "./EditableText.module.css";
 
 const platform = keyPlatform();
@@ -326,18 +326,19 @@ export default function EditableText({ id, node, style }: { id: string; node: Ja
       return;
     }
     lastSel.current = s;
-    setLinkState({ value: linkAt(draft.current.text, draft.current.runs, s[0], s[1]) ?? "https://", error: null });
+    setLinkState({ value: linkAt(draft.current.text, draft.current.runs, s[0], s[1]) ?? LINK_PREFIX, error: null });
   };
 
   const applyLink = (href: string | null) => {
     const s = lastSel.current;
     if (!s || s[0] >= s[1]) return;
-    if (href !== null && !isSafeHref(href.trim())) {
+    const to = href === null ? null : linkInput(href);
+    if (to !== null && !isSafeHref(to)) {
       setLinkState((l) => l && { ...l, error: "Enlace no válido: usa https://, mailto:, tel:, #ancla o una ruta que empiece por /." });
       return;
     }
     setLinkState(null);
-    applyRuns(setLink(draft.current.text, draft.current.runs, s[0], s[1], href === null ? null : href.trim()), s);
+    applyRuns(setLink(draft.current.text, draft.current.runs, s[0], s[1], to), s);
   };
 
   const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
@@ -445,8 +446,12 @@ export default function EditableText({ id, node, style }: { id: string; node: Ja
         onPointerDown={(e) => e.stopPropagation()}
         onKeyDown={onKeyDown}
       />
+      {/* Los eventos de React suben por el portal hasta el lienzo, que capturaría el puntero y se quedaría el clic. Y el
+          foco se mueve en `mousedown`: sin frenarlo, el texto lo pierde y la edición se cierra antes de llegar al botón. */}
       {rect && createPortal(
-        <div ref={barRef} className={css.bar} style={{ top, left }} role="toolbar" aria-label="Formato del texto" onKeyDown={onBarKeyDown} onPointerDown={(e) => { if (!(e.target instanceof HTMLInputElement)) e.preventDefault(); }}
+        <div ref={barRef} className={css.bar} style={{ top, left }} role="toolbar" aria-label="Formato del texto" onKeyDown={onBarKeyDown} onPointerDown={(e) => e.stopPropagation()}
+          onMouseDown={(e) => { e.stopPropagation(); if (!(e.target instanceof HTMLInputElement)) e.preventDefault(); }}
+          onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}
           onBlur={(e) => { if (e.relatedTarget !== ref.current && !inBar(e.relatedTarget)) finish(); }}>
           {latched ? (
             <span className={css.error} role="alert">{UNCERTAIN_SAVE} El formato queda desactivado; tu texto sigue en el borrador.</span>
@@ -455,6 +460,7 @@ export default function EditableText({ id, node, style }: { id: string; node: Ja
           ) : link ? (
             <>
               <input className={css.input} aria-label="Dirección del enlace" aria-invalid={!!link.error} aria-describedby={link.error ? `${id}-link-error` : undefined} value={link.value} autoFocus
+                onFocus={(e) => { if (e.currentTarget.value !== LINK_PREFIX) e.currentTarget.select(); }}
                 onChange={(e) => setLinkState({ value: e.target.value, error: null })}
                 onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); applyLink(link.value); } }} />
               <button type="button" className="jav-btn" onClick={() => applyLink(link.value)}>Aplicar</button>
