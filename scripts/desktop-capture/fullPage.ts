@@ -30,6 +30,14 @@ export async function checkFullPage({editor, fixture, origin, send, reply, lastS
     window.dispatchEvent(new Event("jav:capture-web")); return true;
   })()`));
   await until("vista integrada", async () => (await lastState())?.state === "open");
+  // Desde 3f68e963 la vista abre en «Escritorio · 1440» con «Ajustar»: el alto emulado llena el panel a esa escala
+  // (≈ 2200 px en el lateral) y el fixture de 2090 px no tendría scroll. «Ampliar navegador» (gesto real) ensancha
+  // el panel, baja el alto emulado y deja los 700 px de desplazamiento que exige la prueba.
+  await until("ampliar navegador", () => editor.eval<boolean>(`(() => {
+    const b = document.querySelector('button[aria-label="Ampliar navegador"]');
+    if (!b) return false; b.click(); return true;
+  })()`));
+  await until("navegador ampliado", () => editor.eval<boolean>(`!!document.querySelector('button[aria-label="Volver junto al lienzo"][aria-pressed="true"]')`));
   const results = [];
   for (const scroller of ["document", "main", "body"]) {
     const url = fixture + "/full-page.html" + (scroller === "main" ? "?shell" : scroller === "body" ? "?body" : "");
@@ -38,6 +46,14 @@ export async function checkFullPage({editor, fixture, origin, send, reply, lastS
     try {
       await until("vista capturable", async () => (await page.eval("document.readyState")) === "complete" &&
         ((await lastState())?.readiness as {phase?: string})?.phase === "ready");
+      // El encaje de «Ajustar» se recalcula 120 ms después del último cambio del panel: medir antes de que se asiente
+      // compararía la fuente con otro viewport. Se espera a que el tamaño no cambie en 400 ms.
+      let lastSize = "", stableSince = Date.now();
+      await until("viewport asentado", async () => {
+        const size = await page.eval<string>("innerWidth + 'x' + innerHeight");
+        if (size !== lastSize) { lastSize = size; stableSince = Date.now(); }
+        return Date.now() - stableSince >= 400;
+      });
       const owner = scroller === "document" ? "document.scrollingElement" : `document.querySelector('${scroller}')`;
       const source = await page.eval<{height:number;width:number;offset:number;headerTop:number;footerTop:number;stickyPixel:number[];fixedPixel:number[]}>(`(() => {
         const el = ${owner}; el.scrollTop = 0;
@@ -52,7 +68,7 @@ export async function checkFullPage({editor, fixture, origin, send, reply, lastS
         el.scrollTop = 700;
         return {height:el.scrollHeight,width:innerWidth,offset:el.scrollTop,headerTop,footerTop,stickyPixel,fixedPixel};
       })()`);
-      assert.ok(source.offset >= 650);
+      assert.ok(source.offset >= 650, `La página debe partir de ≥ 650 px de scroll: ${JSON.stringify({scroller, height: source.height, offset: source.offset, inner: await page.eval("innerWidth + 'x' + innerHeight")})}`);
       const done = await command({type:"capture:take", region:"page", delayMs:0, componentize:false}, "capture:done");
       assert.equal(done.ok, true, JSON.stringify(done));
       const response = await fetch(origin + "/api/rpc", {method:"POST",headers:{"content-type":"application/json","x-jav-client":"qa"},
@@ -107,6 +123,13 @@ export async function checkFullPageDecisionUI({editor,fixture,send,reply,lastSta
   })()`));
   const dialog = '[data-capture-proposal]';
   const start = async () => {
+    // En la vista integrada el botón principal nombra la región elegida («Importar lo visible» por defecto): la
+    // persona elige «Página entera» en la región y entonces pulsa «Importar página entera».
+    await until("región página entera", () => editor.eval<boolean>(`(() => {
+      const radio = document.querySelector('[data-capture-embedded] [role="radio"][data-value="page"]');
+      if (!radio) return false; if (radio.getAttribute('aria-checked') !== 'true') radio.click();
+      return radio.getAttribute('aria-checked') === 'true';
+    })()`));
     await click("Importar página entera");
     await until("opciones de importación parcial", () => editor.eval<boolean>(`!!document.querySelector('${dialog}')`)).catch(async error => {
       const recent = await editor.eval(`window.__f4.msgs.slice(-12).map(({m})=>[m.type,m.code,m.proposal?.coverage.reasons,m.step,m.ok,m.inspectionEnd])`);

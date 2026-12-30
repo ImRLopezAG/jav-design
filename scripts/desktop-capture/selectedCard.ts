@@ -90,6 +90,15 @@ export async function checkSelectedCard({ editor, openGuest, navigate, origin, d
     await waitFor("contenido del catálogo", () => guest.eval<boolean>("!!document.querySelector('article img') && document.readyState === 'complete'"));
     await waitFor("ancho de la vista integrada", () => guest.eval<boolean>("innerWidth >= 430"));
     if (fidelity) await waitFor("imagen local cargada", () => guest.eval<boolean>("document.querySelector('article img[alt=\"Muestra bicolor\"]')?.naturalWidth === 16"));
+    // Con «Ajustar» (por defecto desde 3f68e963) el alto emulado sigue al panel y se re-encaja 120 ms después del último
+    // rectángulo (el de la prueba y el de la barra real): la referencia se mide con el viewport quieto 400 ms, si no la
+    // caja y los píxeles de la fuente saldrían de dos encajes distintos.
+    let viewportSeen = "", viewportSince = 0;
+    await waitFor("viewport asentado", async () => {
+      const size = await guest.eval<string>("innerWidth + 'x' + innerHeight");
+      if (size !== viewportSeen) { viewportSeen = size; viewportSince = Date.now(); return undefined; }
+      return Date.now() - viewportSince >= 400;
+    });
     box = await guest.eval<{ x: number; y: number; width: number; height: number }>(
       "(async () => { await document.fonts.ready; await document.images[0].decode(); return document.querySelector('article').getBoundingClientRect().toJSON(); })()",
     );
@@ -138,7 +147,19 @@ export async function checkSelectedCard({ editor, openGuest, navigate, origin, d
       await click(editor, button("Importar contenido disponible"));
     } else {
       await click(editor, button("Elegir elemento"));
-      const point = await guest.eval<{ x: number; y: number }>("(() => { const b = document.querySelector('button svg').getBoundingClientRect(); return { x: Math.round(b.x + b.width / 2), y: Math.round(b.y + b.height / 2) }; })()");
+      // Los eventos de la vista llegan en DIP de la vista; con «Ajustar» (por defecto desde 3f68e963) la página está
+      // escalada, así que el punto CSS se multiplica por la escala real de la vista previa, asentada 400 ms.
+      let scaleSeen = "", scaleSince = 0;
+      const scale = await waitFor("escala de la vista previa asentada", async () => {
+        const now = await editor.eval<string>("JSON.stringify(window.__f4.msgs.filter(({m}) => m.type === 'capture:state' && m.preview).at(-1)?.m.preview ?? null)");
+        const css = await guest.eval<number>("innerWidth");
+        const key = now + "|" + css;
+        if (key !== scaleSeen) { scaleSeen = key; scaleSince = Date.now(); return undefined; }
+        const preview = JSON.parse(now) as { scale?: number; width?: number } | null;
+        return Date.now() - scaleSince >= 400 && preview?.scale && preview.width === css ? preview.scale : undefined;
+      });
+      const css = await guest.eval<{ x: number; y: number }>("(() => { const b = document.querySelector('button svg').getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; })()");
+      const point = { x: Math.round(css.x * scale), y: Math.round(css.y * scale) };
       // Repetir el movimiento permite que la instalación del inspector y la pintura del candidato acaben antes del clic.
       await delay(300);
       await guest.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...point });
