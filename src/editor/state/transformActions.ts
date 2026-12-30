@@ -114,9 +114,11 @@ function markOp(doc: JavDocument, id: string, node: JavNode, mark: "bold" | "ita
   const text = node.text ?? "";
   const runs = clearMark(text, node.textRuns, mark);
   const inner = id.includes("/");
-  // Quitar todos los tramos de una capa vale sobre cualquier texto. Lo demás se mide sobre este, con la guarda del servidor.
-  if (!runs && !inner) return { op: "update", id, props: { ...props, textRuns: null } };
-  return { op: "update", id, expectedTextRuns: textRunsKey(node.text, node.textRuns), props: { ...props, ...(inner && { text }), textRuns: runs ?? [] } };
+  // Siempre con la guarda del servidor: otra persona pudo añadir un enlace o cambiar el texto entre medias.
+  return {
+    op: "update", id, expectedTextRuns: textRunsKey(node.text, node.textRuns),
+    props: { ...props, ...(inner && { text }), textRuns: runs ?? (inner ? [] : null) },
+  };
 }
 
 /** ⌘B: negrita (700) en los textos elegidos; si todos lo son ya, peso normal. Las otras capas se ignoran. */

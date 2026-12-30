@@ -243,4 +243,11 @@ test("⌘B y ⌘I quitan también la marca de los tramos y conservan los enlaces
   toggleBold();
   const other = applyOps(doc, [{ op: "update", id: "p", props: { text: "Otro texto" } }] as Op[]).doc;
   assert.throws(() => applyOps(other, sentOps()[0]!.ops!), /El texto cambió/);
+
+  // Tampoco si no iba a quedar ningún tramo: el enlace que otra persona acaba de poner no se borra.
+  load(doc, ["t"]);
+  FakeSocket.last!.sent = [];
+  toggleBold();
+  const linked = applyOps(doc, [{ op: "update", id: "t", props: { textRuns: [{ start: 0, end: 10, bold: true, href }] } }] as Op[]).doc;
+  assert.throws(() => applyOps(linked, sentOps()[0]!.ops!), /El texto cambió/);
 });
