@@ -499,6 +499,16 @@ export function statesU9RichText(ctx: S8Ctx): Record<string, S8State> {
         ctx.expect(name, (await node("x-b")).text === "Ajeno", "sin pisar el cambio ajeno");
         await ctx.shotAs(p, `${name}-conflict`);
 
+        // El mismo conflicto saliendo con Esc: el aviso dice «pulsa Esc», así que el foco tiene que seguir en el texto.
+        await type("x-b", "Mi otra versión");
+        await ctx.rpc("batch", { docId, ops: [{ op: "update", id: "x-b", props: { text: "Ajeno otra vez" } }], agent: "ui-shots" });
+        await key(p, "Escape", "Escape", 27);
+        ctx.expect(name, await until(p, `!!${BAR}?.querySelector('[role="alert"]')?.textContent?.includes('pulsa Esc')`), "el conflicto al salir con Esc se avisa en la barra");
+        ctx.expect(name, await until(p, `document.activeElement === ${EDITOR}`), "el foco vuelve al texto");
+        await key(p, "Escape", "Escape", 27);
+        ctx.expect(name, await until(p, `!${EDITOR}`), "el segundo Esc descarta el borrador");
+        ctx.expect(name, (await node("x-b")).text === "Ajeno otra vez", "y queda el texto ajeno");
+
         // Otra página con el texto a medias (lo cambia un aviso del servidor, sin perder antes el foco).
         await type("x-a", "Cambio de página");
         await ctx.rpc("setActivePage", { docId, page: "x-p2" }).catch(() => null);

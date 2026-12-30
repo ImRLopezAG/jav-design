@@ -148,7 +148,19 @@ export default function EditableText({ id, node, style }: { id: string; node: Ja
   /** Lote aceptado al cerrar sin poder leer su resultado: solo impide enviar lo que quede (ver `acceptedBase`). */
   const unreliable = useRef(false);
   const [latched, setLatched] = useState(false);
-  const latch = () => { uncertain.current = true; setLatched(true); };
+  /**
+   * Un guardado fallido al salir con Esc deja el foco en el `body` y el Esc que descarta no llegaría. Se devuelve al
+   * texto solo si no está en ningún otro control: quien ya pulsó en otro sitio lo conserva.
+   */
+  const refocus = () => {
+    const el = ref.current;
+    const active = document.activeElement;
+    if (!el || (active && active !== document.body)) return;
+    el.focus();
+    const s = lastSel.current;
+    if (s) writeSelection(el, Math.min(s[0], draft.current.text.length), Math.min(s[1], draft.current.text.length));
+  };
+  const latch = () => { uncertain.current = true; setLatched(true); refocus(); };
   const doSave = async (closing: boolean): Promise<boolean> => {
     if (uncertain.current || !current()) return false;
     const target = pin.current!;
@@ -221,6 +233,7 @@ export default function EditableText({ id, node, style }: { id: string; node: Ja
       }
       const message = err instanceof Error ? err.message.replace(/^op\[\d+\]: /, "") : "No se pudo guardar el texto.";
       setError(`${message} Tu borrador sigue abierto; pulsa Esc para descartarlo.`);
+      refocus();
       return false;
     }
   };
