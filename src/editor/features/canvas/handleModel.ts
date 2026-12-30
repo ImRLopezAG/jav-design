@@ -18,7 +18,7 @@ const ZONE = 16;
 /** La zona de rotación empieza a 2 px de la esquina, hacia fuera: cubre el exterior, no el tirador. */
 const ZONE_GAP = 2;
 
-/** Grosor de la franja de un lado. Un lado más corto que `SIDE_SHORT` (px de pantalla) la lleva por fuera; por debajo de `SIDE_MIN` no tiene. */
+/** Grosor de la franja de un lado. Una caja más estrecha o baja que `SIDE_SHORT` (px de pantalla) la lleva por fuera; un lado por debajo de `SIDE_MIN` no tiene. */
 const SIDE = 8;
 const SIDE_SHORT = 24;
 const SIDE_MIN = 12;
@@ -79,16 +79,16 @@ export function handlePosition(corner: Corner, w: number, h: number): { left: nu
 
 /**
  * Franja invisible de un lado local dentro de una caja w × h (px de pantalla): 8 px de grosor centrada
- * en el borde, entre las esquinas (4 px libres a cada extremo, los del cuadrado). En un borde de menos de
- * 24 px (una línea de texto vista de lejos) va por fuera, con 1 px dentro, para no tapar el cuerpo; con menos
- * de 12 no cabe y es `null`.
+ * en el borde, entre las esquinas (4 px libres a cada extremo, los del cuadrado). En una caja de menos de
+ * 24 px de ancho o de alto (una línea de texto vista de lejos) va por fuera, con 1 px dentro, para no tapar el
+ * cuerpo ni el doble clic que abre el texto; en un lado de menos de 12 no cabe y es `null`.
  */
 export function sideHandleRect(side: Side, w: number, h: number): { left: number; top: number; width: number; height: number } | null {
   const horizontal = side === "n" || side === "s";
   const length = horizontal ? w : h;
   if (length < SIDE_MIN) return null;
   const half = SIDE / 2;
-  const inside = length < SIDE_SHORT ? 1 : half;
+  const inside = Math.min(w, h) < SIDE_SHORT ? 1 : half;
   const start = side === "s" ? h - inside : side === "e" ? w - inside : inside - SIDE;
   if (horizontal) return { left: half, top: start, width: w - SIDE, height: SIDE };
   return { left: start, top: half, width: SIDE, height: h - SIDE };

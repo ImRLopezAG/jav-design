@@ -184,30 +184,42 @@ function svgChild(el: Element, color: string, family: (value: string) => string,
 function textMarkup(el: HTMLElement, cs: CSSStyleDeclaration, rect: DOMRect, family: string) {
   const textHost = el.firstElementChild instanceof HTMLElement ? el.firstElementChild : el;
   if (textHost !== el && getComputedStyle(textHost).webkitLineClamp !== "none") throw new UnsupportedSvg("texto truncado");
-  const text = textHost.firstChild;
-  if (!(text instanceof Text) || !text.length) return "";
-  if (text.length > MAX_TEXT || cs.textTransform !== "none" || cs.direction !== "ltr") throw new UnsupportedSvg("composición de texto especial");
+  // El texto con formato va en un `span` por tramo: se recorren todos sus trozos, no solo el primero.
+  const nodes: Text[] = [];
+  const walker = document.createTreeWalker(textHost, NodeFilter.SHOW_TEXT);
+  while (walker.nextNode()) if (walker.currentNode instanceof Text && walker.currentNode.length) nodes.push(walker.currentNode);
+  if (!nodes.length) return "";
+  if (nodes.reduce((sum, t) => sum + t.length, 0) > MAX_TEXT || cs.textTransform !== "none" || cs.direction !== "ltr") throw new UnsupportedSvg("composición de texto especial");
   const metrics = document.createElement("canvas").getContext("2d");
   if (!metrics) throw new UnsupportedSvg("no se pudo medir el texto");
-  metrics.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
-  const ascent = metrics.measureText("Hg").fontBoundingBoxAscent;
   const range = document.createRange();
-  const lines: { value: string; x: number; top: number }[] = [];
+  const lines: { value: string; x: number; top: number; y: number; style: Record<string, string | undefined> }[] = [];
   // Justificado, el navegador reparte el espacio entre palabras: cada una conserva su posición medida.
   const justified = cs.textAlign === "justify";
-  const parts = new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(text.data);
-  for (const { segment, index } of parts) {
-    if (/\r|\n/.test(segment)) continue;
-    range.setStart(text, index);
-    range.setEnd(text, index + segment.length);
-    const box = range.getBoundingClientRect();
-    const line = lines.at(-1);
-    if (line && Math.abs(line.top - box.top) < 0.1 && !(justified && /\s$/.test(line.value) && /\S/.test(segment))) line.value += segment;
-    else lines.push({ value: segment, top: box.top, x: box.left });
+  for (const text of nodes) {
+    const own = text.parentElement ? getComputedStyle(text.parentElement) : cs;
+    metrics.font = `${own.fontStyle} ${own.fontWeight} ${own.fontSize} ${own.fontFamily}`;
+    const ascent = metrics.measureText("Hg").fontBoundingBoxAscent;
+    // Solo lo que cambia respecto a la capa. El subrayado de la capa ya llega a sus tramos.
+    const style = {
+      "font-weight": own.fontWeight === cs.fontWeight ? undefined : own.fontWeight,
+      "font-style": own.fontStyle === cs.fontStyle ? undefined : own.fontStyle,
+      "text-decoration": own === cs || own.textDecorationLine === "none" || own.textDecorationLine === cs.textDecorationLine ? undefined : own.textDecorationLine,
+    };
+    const first = lines.length;
+    for (const { segment, index } of new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(text.data)) {
+      if (/\r|\n/.test(segment)) continue;
+      range.setStart(text, index);
+      range.setEnd(text, index + segment.length);
+      const box = range.getBoundingClientRect();
+      const line = lines.length > first ? lines.at(-1) : undefined;
+      if (line && Math.abs(line.top - box.top) < 0.1 && !(justified && /\s$/.test(line.value) && /\S/.test(segment))) line.value += segment;
+      else lines.push({ value: segment, top: box.top, x: box.left, y: box.top - rect.top + ascent, style });
+    }
   }
   return svgTag("text", { fill: cs.color, "font-family": family, "font-size": number(cs.fontSize), "font-weight": cs.fontWeight,
     "font-style": cs.fontStyle, "letter-spacing": number(cs.letterSpacing), "text-decoration": cs.textDecorationLine },
-  lines.map(line => svgTag("tspan", { x: line.x - rect.left, y: line.top - rect.top + ascent }, xml(line.value))).join(""));
+  lines.map(line => svgTag("tspan", { x: line.x - rect.left, y: line.y, ...line.style }, xml(line.value))).join(""));
 }
 
 const position = (v: string, space: number) => v.endsWith("%") ? number(v) / 100 * space : number(v);

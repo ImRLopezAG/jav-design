@@ -141,3 +141,8 @@ export function editKind(inputType: string): EditKind {
   if (inputType.startsWith("insert")) return "type";
   return "other";
 }
+
+/** Lo que trae escrito el campo de enlace al abrirse. */
+export const LINK_PREFIX = "https://";
+/** Dirección escrita o pegada en el campo: pegar una completa detrás del prefijo no lo duplica. */
+export const linkInput = (value: string): string => value.trim().replace(/^https:\/\/\s*(?=https?:\/\/|mailto:|tel:|[#/])/i, "");

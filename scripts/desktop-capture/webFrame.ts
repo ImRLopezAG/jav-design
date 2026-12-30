@@ -155,7 +155,7 @@ export async function checkWebFrame(ctx: WebFrameContext): Promise<Record<string
     const r = await lastRect();
     return r && r.w > 0 && !(await editor.eval<boolean>(`!!document.querySelector('[role="menu"]')`)) ? r : null;
   }, 5000).catch(() => null);
-  const stillLive = await editor.eval<boolean>(`!!document.querySelector('[data-web-frame-bar] button[aria-pressed="true"]')`);
+  const stillLive = await editor.eval<boolean>(`!!document.querySelector('[data-web-frame-bar] button[aria-label^="Volver a editar"]')`);
   check("al cerrar el menú con Esc la vista vuelve sobre el frame y sigue viva", !!back && stillLive, JSON.stringify({ back, stillLive }));
   await shot("4b-menu-cerrado");
 
@@ -205,7 +205,7 @@ export async function checkWebFrame(ctx: WebFrameContext): Promise<Record<string
   check("pantalla completa: «Salir» queda en la franja de la ventana, fuera de la vista nativa medida", exitClear, JSON.stringify(present));
   await click('[data-web-present-bar] button');
   const leftPresent = await until("de vuelta al lienzo con la web viva", async () => {
-    const back = !(await editor.eval<boolean>("!!document.querySelector('[data-web-present]')")) && await editor.eval<boolean>(`!!document.querySelector('[data-web-frame-bar] button[aria-pressed="true"]')`);
+    const back = !(await editor.eval<boolean>("!!document.querySelector('[data-web-present]')")) && await editor.eval<boolean>(`!!document.querySelector('[data-web-frame-bar] button[aria-label^="Volver a editar"]')`);
     return back || null;
   }, 10_000).catch(() => null);
   check("«Salir» vuelve al lienzo con la web viva", !!leftPresent);
@@ -220,7 +220,7 @@ export async function checkWebFrame(ctx: WebFrameContext): Promise<Record<string
   for (const type of ["rawKeyDown", "keyUp"]) await guest.send("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27, nativeVirtualKeyCode: 27 });
   const exited = await until("salir del modo vivo con Esc", async () => {
     const s = await ctx.lastState();
-    return s && (s.state === "closed" || Number(s.canvasEscape ?? 0) > escapesBefore) && !(await editor.eval<boolean>(`!!document.querySelector('[data-web-frame-bar] button[aria-pressed="true"]')`)) ? s : null;
+    return s && (s.state === "closed" || Number(s.canvasEscape ?? 0) > escapesBefore) && !(await editor.eval<boolean>(`!!document.querySelector('[data-web-frame-bar] button[aria-label^="Volver a editar"]')`)) ? s : null;
   }, 15_000).catch(() => null);
   const pageSawEscape = await guest.eval<number>("window.__esc").catch(() => -1);
   check("Esc en la página sale del modo vivo", !!exited, JSON.stringify({ state: exited?.state, canvasEscape: exited?.canvasEscape }));

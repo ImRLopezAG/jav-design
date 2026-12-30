@@ -103,14 +103,16 @@ test("sideHandleRect: franja de 8 px centrada en el borde, 4 px libres por extre
   assert.deepEqual(sideHandleRect("e", 200, 100), { left: 196, top: 4, width: 8, height: 92 });
 });
 
-test("sideHandleRect: un borde corto la lleva por fuera; con menos de 12 px no tiene", () => {
+test("sideHandleRect: una caja estrecha o baja la lleva por fuera; con menos de 12 px no tiene", () => {
   assert.deepEqual(sideHandleRect("n", 23, 100), { left: 4, top: -7, width: 15, height: 8 });
   assert.deepEqual(sideHandleRect("s", 16, 100), { left: 4, top: 99, width: 8, height: 8 });
-  assert.deepEqual(sideHandleRect("e", 23, 100), { left: 19, top: 4, width: 8, height: 92 });
+  assert.deepEqual(sideHandleRect("e", 23, 100), { left: 22, top: 4, width: 8, height: 92 });
   assert.deepEqual(sideHandleRect("e", 200, 20), { left: 199, top: 4, width: 8, height: 12 });
   assert.equal(sideHandleRect("e", 200, 11.9), null);
   assert.equal(sideHandleRect("w", 200, 10), null);
-  assert.deepEqual(sideHandleRect("n", 24, 10), { left: 4, top: -4, width: 16, height: 8 });
+  assert.deepEqual(sideHandleRect("n", 24, 10), { left: 4, top: -7, width: 16, height: 8 });
+  // Un texto visto al 20 % (8 px de alto): arriba y abajo tampoco tapan el cuerpo.
+  assert.deepEqual(sideHandleRect("s", 85, 8), { left: 4, top: 7, width: 77, height: 8 });
 });
 
 const base: HandleContext = { absolute: true, internal: false, locked: false, multi: false, tool: "select", editingText: false };

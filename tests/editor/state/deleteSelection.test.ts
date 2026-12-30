@@ -5,7 +5,7 @@ import type { JavDocument } from "../../../src/core/model/types.ts";
 import { applyOps, type Op } from "../../../src/core/operations/ops.ts";
 import { connect } from "../../../src/editor/services/net.ts";
 import { deleteSelection } from "../../../src/editor/state/actions.ts";
-import { toggleBold } from "../../../src/editor/state/transformActions.ts";
+import { toggleBold, toggleTextStyle } from "../../../src/editor/state/transformActions.ts";
 import { useResponsive } from "../../../src/editor/state/responsive.ts";
 import { useEditor } from "../../../src/editor/state/store.ts";
 import { dismissToast, useToasts } from "../../../src/editor/state/toasts.ts";
@@ -195,4 +195,59 @@ test("⌘B mira el peso que se ve: el de la vista móvil o el de la variable", (
   assert.match(weight("a"), /"fontWeight":700/);
   useResponsive.setState({ preview: { docId: "prueba", rootId: "f", profile: "mobile" } as never });
   try { assert.match(weight("a"), /"fontWeight":400/); } finally { useResponsive.setState({ preview: null }); }
+});
+
+test("⌘B y ⌘I quitan también la marca de los tramos y conservan los enlaces", () => {
+  const href = "https://jav.design";
+  const doc = applyOps(blankDocument("Prueba"), [
+    { op: "insert", parent: null, node: { id: "t", type: "text", text: "Hola mundo", textRuns: [{ start: 0, end: 10, bold: true }] } },
+    { op: "insert", parent: null, node: { id: "p", type: "text", text: "Hola mundo", textRuns: [{ start: 0, end: 4, bold: true, italic: true, href }] } },
+    { op: "insert", parent: null, node: { id: "n", type: "text", text: "Hola mundo", fontWeight: 700, textRuns: [{ start: 0, end: 4, bold: false }] } },
+    { op: "insert", parent: null, node: { id: "c", type: "frame", reusable: true, children: [
+      { id: "c-t", type: "text", text: "Hola", textRuns: [{ start: 0, end: 4, bold: true }] }] } },
+    { op: "insert", parent: null, node: { id: "i", type: "instance", ref: "c" } },
+  ] as Op[]).doc;
+  const press = (from: JavDocument, id: string, run: () => void) => {
+    load(from, [id]);
+    FakeSocket.last!.sent = [];
+    run();
+    return applyOps(from, sentOps()[0]!.ops!).doc;
+  };
+  const node = (d: JavDocument, id: string) => d.pages[0]!.children.find((n) => n.id === id)!;
+
+  // Todo en negrita por tramos: la primera pulsación la quita y la segunda la pone en la capa.
+  const off = press(doc, "t", toggleBold);
+  assert.deepEqual([node(off, "t").fontWeight, node(off, "t").textRuns], [400, undefined]);
+  assert.equal(node(press(off, "t", toggleBold), "t").fontWeight, 700);
+
+  // Solo una parte: pasa a estarlo todo, con su enlace y su cursiva intactos.
+  const on = press(doc, "p", toggleBold);
+  assert.equal(node(on, "p").fontWeight, 700);
+  assert.deepEqual(node(on, "p").textRuns, [{ start: 0, end: 4, italic: true, href }]);
+  const slanted = press(on, "p", () => toggleTextStyle("italic"));
+  assert.equal(node(slanted, "p").fontStyle, "italic");
+  assert.deepEqual(node(slanted, "p").textRuns, [{ start: 0, end: 4, href }]);
+
+  // Un tramo sin negrita dentro de una capa en negrita también la recibe.
+  const full = press(doc, "n", toggleBold);
+  assert.deepEqual([node(full, "n").fontWeight, node(full, "n").textRuns], [700, undefined]);
+
+  // Dentro de una instancia se guarda en su override y el componente queda igual.
+  const inst = press(doc, "i/c-t", toggleBold);
+  assert.deepEqual(node(inst, "i").overrides?.["c-t"], { fontWeight: 400, text: "Hola", textRuns: [] });
+  assert.deepEqual(node(inst, "c").children![0]!.textRuns, [{ start: 0, end: 4, bold: true }]);
+
+  // Si otra persona cambia el texto entre medias, los tramos que quedan no se guardan sobre el suyo.
+  load(doc, ["p"]);
+  FakeSocket.last!.sent = [];
+  toggleBold();
+  const other = applyOps(doc, [{ op: "update", id: "p", props: { text: "Otro texto" } }] as Op[]).doc;
+  assert.throws(() => applyOps(other, sentOps()[0]!.ops!), /El texto cambió/);
+
+  // Tampoco si no iba a quedar ningún tramo: el enlace que otra persona acaba de poner no se borra.
+  load(doc, ["t"]);
+  FakeSocket.last!.sent = [];
+  toggleBold();
+  const linked = applyOps(doc, [{ op: "update", id: "t", props: { textRuns: [{ start: 0, end: 10, bold: true, href }] } }] as Op[]).doc;
+  assert.throws(() => applyOps(linked, sentOps()[0]!.ops!), /El texto cambió/);
 });

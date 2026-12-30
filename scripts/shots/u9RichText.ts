@@ -34,7 +34,15 @@ const ptr = (p: S8Page, type: string, x: number, y: number, clicks = 1) =>
   p.send("Input.dispatchMouseEvent", { type, x, y, button: type === "mouseMoved" ? "none" : "left", buttons: type === "mousePressed" ? 1 : 0, clickCount: type === "mouseMoved" ? 0 : clicks, pointerType: "mouse" });
 
 async function dblclick(p: S8Page, id: string) {
-  const at = await p.eval<{ x: number; y: number } | null>(`(() => { const r = document.querySelector('[data-jav-world] [data-jav-id="${id}"]')?.getBoundingClientRect(); return r ? { x: r.left + Math.min(20, r.width / 2), y: r.top + r.height / 2 } : null; })()`);
+  const read = () => p.eval<{ x: number; y: number } | null>(`(() => { const r = document.querySelector('[data-jav-world] [data-jav-id="${id}"]')?.getBoundingClientRect(); return r ? { x: r.left + Math.min(20, r.width / 2), y: r.top + r.height / 2 } : null; })()`);
+  // Tras cargar, el lienzo aún se encaja: se espera a que la capa deje de moverse para no pulsar donde ya no está.
+  let at = await read();
+  for (let i = 0, still = 0; i < 40 && still < 3; i++) {
+    await p.wait(100);
+    const next = await read();
+    still = JSON.stringify(next) === JSON.stringify(at) ? still + 1 : 0;
+    at = next;
+  }
   if (!at) return false;
   await ptr(p, "mouseMoved", at.x, at.y);
   for (const clicks of [1, 2]) {
@@ -161,7 +169,8 @@ export function statesU9RichText(ctx: S8Ctx): Record<string, S8State> {
             ctx.expect(name, await until(p, `!!document.querySelector('[data-jav-world] [data-jav-run-href="https://jav.design"]')`), "tras recargar se ven los tramos guardados");
 
             // En estrecho la instancia queda fuera de la vista: este paso usa el ancho normal y luego vuelve.
-            if (narrow) { await p.viewport(); await p.wait(300); }
+            // Encajar otra vez: con el zoom del ancho estrecho, la etiqueta de otra capa tapa este texto.
+            if (narrow) { await p.viewport(); await p.wait(300); await key(p, "!", "Digit1", 49, undefined, 8); await p.wait(300); }
             // 6. Instancia: formato propio en su texto (override con texto y tramos).
             ctx.expect(name, await dblclick(p, "u9-inst/u9-card-title"), "se edita el texto de la instancia");
             await p.eval(select(7, 11));
@@ -490,11 +499,131 @@ export function statesU9RichText(ctx: S8Ctx): Record<string, S8State> {
         ctx.expect(name, (await node("x-b")).text === "Ajeno", "sin pisar el cambio ajeno");
         await ctx.shotAs(p, `${name}-conflict`);
 
+        // El mismo conflicto saliendo con Esc: el aviso dice «pulsa Esc», así que el foco tiene que seguir en el texto.
+        await type("x-b", "Mi otra versión");
+        await ctx.rpc("batch", { docId, ops: [{ op: "update", id: "x-b", props: { text: "Ajeno otra vez" } }], agent: "ui-shots" });
+        await key(p, "Escape", "Escape", 27);
+        ctx.expect(name, await until(p, `!!${BAR}?.querySelector('[role="alert"]')?.textContent?.includes('pulsa Esc')`), "el conflicto al salir con Esc se avisa en la barra");
+        ctx.expect(name, await until(p, `document.activeElement === ${EDITOR}`), "el foco vuelve al texto");
+        await key(p, "Escape", "Escape", 27);
+        ctx.expect(name, await until(p, `!${EDITOR}`), "el segundo Esc descarta el borrador");
+        ctx.expect(name, (await node("x-b")).text === "Ajeno otra vez", "y queda el texto ajeno");
+
         // Otra página con el texto a medias (lo cambia un aviso del servidor, sin perder antes el foco).
         await type("x-a", "Cambio de página");
         await ctx.rpc("setActivePage", { docId, page: "x-p2" }).catch(() => null);
         if (!(await until(p, `!${EDITOR}`, 1500))) await p.eval(`[...document.querySelectorAll('[role="treeitem"], [role="option"], button')].find((b) => b.textContent?.trim() === 'Otra')?.click()`);
         ctx.expect(name, await saved("x-a", "Cambio de página", false), "cambiar de página guarda lo escrito");
+      } finally {
+        await ctx.rpc("openDocument", { id: previous }).catch(() => null);
+      }
+    },
+  };
+  // #80 + U9: el SVG lleva todos los tramos (antes salía vacío) y ⌘B sobre la capa quita la negrita de los tramos.
+  states["u9-text-svg"] = {
+    about: "U9: copiar como SVG conserva el texto con formato, igual que en el lienzo, y ⌘B alterna la capa entera",
+    timeout: 60_000,
+    run: async (p) => {
+      const name = "u9-text-svg";
+      const previous = (await ctx.rpc<{ active: string }>("listDocuments", {})).active;
+      const { id: docId } = await ctx.rpc<{ id: string }>("createDocument", { name: "shot-u9-svg", template: "blank" });
+      const world = (id: string) => `document.querySelector('[data-jav-world] [data-jav-id="${id}"]')`;
+      const click = async (id: string) => {
+        const at = await p.eval<{ x: number; y: number }>(`(() => { const r = ${world(id)}.getBoundingClientRect(); return { x: r.x + 20, y: r.y + 12 }; })()`);
+        for (const type of ["mousePressed", "mouseReleased"]) await p.send("Input.dispatchMouseEvent", { type, ...at, button: "left", buttons: type === "mousePressed" ? 1 : 0, clickCount: 1, pointerType: "mouse" });
+        await p.wait(300);
+      };
+      const menu = async (id: string, label: string) => {
+        const at = await p.eval<{ x: number; y: number }>(`(() => { const r = ${world(id)}.getBoundingClientRect(); return { x: r.x + 20, y: r.y + 12 }; })()`);
+        for (const type of ["mousePressed", "mouseReleased"]) await p.send("Input.dispatchMouseEvent", { type, ...at, button: "right", buttons: type === "mousePressed" ? 2 : 0, clickCount: 1, pointerType: "mouse" });
+        await p.wait(300);
+        return p.eval<boolean>(`(() => { const b = [...document.querySelectorAll('[role="menuitem"]')].find((x) => x.textContent.includes(${JSON.stringify(label)})); b?.click(); return !!b; })()`);
+      };
+      try {
+        await ctx.rpc("batch", { docId, ops: [
+          { op: "insert", node: { id: "svg-rich", type: "text", x: 40, y: 40, width: 300, fontSize: 28, lineHeight: 1.4, color: "#7c3aed", text: "Hola negrita, cursiva y un enlace bastante largo", textRuns: [{ start: 0, end: 4, bold: true }, { start: 14, end: 21, italic: true }, { start: 27, end: 33, href: "https://jav.design" }] } },
+          { op: "insert", node: { id: "svg-bold", type: "text", x: 40, y: 320, width: 300, fontSize: 28, color: "#7c3aed", text: "Todo en negrita", textRuns: [{ start: 0, end: 15, bold: true }] } },
+        ], agent: "ui-shots" });
+        await p.reload();
+        await p.wait(1500);
+        await p.eval(`Object.defineProperty(navigator, "clipboard", { configurable: true, value: { write: async ([item]) => { window.__svg = await (await item.getType("text/plain")).text(); }, writeText: async (t) => { window.__svg = t; } } })`);
+        await click("svg-rich");
+        ctx.expect(name, await menu("svg-rich", "Copiar como SVG"), "el menú ofrece «Copiar como SVG»");
+        for (let i = 0; i < 40 && !(await p.eval<boolean>("!!window.__svg")); i++) await p.wait(200);
+        const svg = await p.eval<string>("window.__svg ?? ''");
+        const words = svg.replace(/<style>.*?<\/style>|<desc>.*?<\/desc>/gs, "").replace(/<[^>]+>/g, "");
+        ctx.expect(name, words.replace(/\s+/g, " ").trim() === "Hola negrita, cursiva y un enlace bastante largo", `el SVG lleva todo el texto (${JSON.stringify(words)})`);
+        ctx.expect(name, !svg.includes("ráster") && !svg.includes("<image"), "como texto, sin imagen");
+        ctx.expect(name, /<tspan[^>]*font-weight="700"[^>]*>Hola</.test(svg), "negrita");
+        ctx.expect(name, /<tspan[^>]*font-style="italic"[^>]*>cursiva</.test(svg), "cursiva");
+        ctx.expect(name, /<tspan[^>]*text-decoration="underline"[^>]*>enlace</.test(svg), "enlace subrayado");
+        // Lienzo a la izquierda y el SVG copiado a su derecha, a la misma escala, para comparar a la vista.
+        await p.key("Escape", "Escape", 27);
+        await p.eval(`(() => { const r = ${world("svg-rich")}.getBoundingClientRect(); const i = new Image(); i.id = "svg-check"; i.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(window.__svg); i.style.cssText = \`position:fixed;z-index:9999;left:\${r.right + 20}px;top:\${r.top}px;width:\${r.width}px;height:\${r.height}px\`; document.body.append(i); return i.decode().then(() => true); })()`);
+        await ctx.shotAs(p, `${name}-compare`);
+        await p.eval(`document.getElementById("svg-check")?.remove()`);
+
+        const bold = async () => (await ctx.rpc<{ nodes: { fontWeight?: number; textRuns?: unknown[] }[] }>("getNodes", { docId, ids: ["svg-bold"] })).nodes[0]!;
+        const shown = `getComputedStyle((() => { let e = ${world("svg-bold")}; while (e.firstElementChild) e = e.firstElementChild; return e; })()).fontWeight`;
+        await click("svg-bold");
+        for (const want of ["400", "700"]) {
+          await p.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "b", code: "KeyB", windowsVirtualKeyCode: 66, modifiers: 4 });
+          await p.send("Input.dispatchKeyEvent", { type: "keyUp", key: "b", code: "KeyB", windowsVirtualKeyCode: 66, modifiers: 4 });
+          await p.wait(700);
+          ctx.expect(name, (await p.eval<string>(shown)) === want, `⌘B deja el texto en ${want} (${JSON.stringify(await bold())})`);
+        }
+      } finally {
+        await ctx.rpc("openDocument", { id: previous }).catch(() => null);
+      }
+    },
+  };
+  // La barra con el ratón: antes el clic llegaba al lienzo, el texto perdía el foco y el enlace no se podía poner.
+  states["u9-text-mouse"] = {
+    about: "U9: negrita y enlace con el ratón desde la barra del texto, y pegar una dirección completa",
+    timeout: 45_000,
+    run: async (p) => {
+      const name = "u9-text-mouse";
+      const previous = (await ctx.rpc<{ active: string }>("listDocuments", {})).active;
+      const { id: docId } = await ctx.rpc<{ id: string }>("createDocument", { name: "shot-u9-mouse", template: "blank" });
+      const press = async (label: string) => {
+        const at = await p.eval<{ x: number; y: number } | null>(`(() => { const b = [...(${BAR}?.querySelectorAll('button') ?? [])].find((x) => x.textContent.includes(${JSON.stringify(label)})); if (!b) return null; const r = b.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+        if (!at) return false;
+        await ptr(p, "mouseMoved", at.x, at.y);
+        await ptr(p, "mousePressed", at.x, at.y);
+        // Una persona mantiene el botón un instante: da tiempo a que un foco perdido cierre la edición antes del clic.
+        await p.wait(400);
+        const kept = await p.eval<boolean>(`!!${EDITOR} && !!${BAR}`);
+        await ptr(p, "mouseReleased", at.x, at.y);
+        await p.wait(200);
+        return kept;
+      };
+      const runs = async (want: unknown) => {
+        let last = "";
+        for (let i = 0; i < 30; i++) {
+          last = JSON.stringify((await ctx.rpc<{ nodes: Node[] }>("getNodes", { docId, ids: ["m-text"], detail: "full" })).nodes[0]?.textRuns ?? null);
+          if (last === JSON.stringify(want)) return true;
+          await p.wait(150);
+        }
+        ctx.notes[name] = last;
+        return false;
+      };
+      try {
+        await ctx.rpc("batch", { docId, ops: [{ op: "insert", node: { id: "m-frame", type: "frame", x: 40, y: 40, width: 480, height: 300, fill: "#ffffff", children: [
+          { id: "m-text", type: "text", x: 30, y: 120, width: 420, fontSize: 28, color: "#7c3aed", text: "Hola mundo" }] } }], agent: "ui-shots" });
+        await p.reload();
+        ctx.expect(name, await until(p, `!!document.querySelector('[data-jav-world] [data-jav-id="m-text"]')`), "el texto aparece");
+        ctx.expect(name, await dblclick(p, "m-text"), "se edita el texto");
+        await p.eval(select(0, 4));
+        await p.wait(150);
+        ctx.expect(name, await press("Negrita") && await runs([{ start: 0, end: 4, bold: true }]), "clic en Negrita");
+        ctx.expect(name, await p.eval<boolean>(`!!${EDITOR} && document.activeElement === ${EDITOR}`), "el foco sigue en el texto");
+        await p.eval(select(5, 10));
+        await p.wait(150);
+        ctx.expect(name, await press("Enlace…"), "clic en Enlace…");
+        ctx.expect(name, await until(p, `document.activeElement?.getAttribute('aria-label') === 'Dirección del enlace'`), "se abre el campo con el foco");
+        await p.send("Input.insertText", { text: "https://example.com" });
+        await ctx.shotAs(p, `${name}-link`);
+        ctx.expect(name, await press("Aplicar") && await runs([{ start: 0, end: 4, bold: true }, { start: 5, end: 10, href: "https://example.com" }]), `el enlace se guarda sin duplicar el prefijo (${ctx.notes[name] ?? ""})`);
       } finally {
         await ctx.rpc("openDocument", { id: previous }).catch(() => null);
       }

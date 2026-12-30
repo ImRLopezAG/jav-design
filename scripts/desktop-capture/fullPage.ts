@@ -26,8 +26,8 @@ async function until(label: string, read: () => Promise<boolean>) {
 export async function checkFullPage({editor, fixture, origin, send, reply, lastState, openPage}: Context) {
   const command = async (body: Msg, response: string) => (await reply(response, (await send(body)).ref)).m;
   await until("abrir navegador", () => editor.eval<boolean>(`(() => {
-    const button = document.querySelector('[aria-label="Navegador web"]');
-    if (!button || button.disabled) return false; button.click(); return true;
+    if (!document.querySelector('[aria-label="Frame web"]')) return false;
+    window.dispatchEvent(new Event("jav:capture-web")); return true;
   })()`));
   await until("vista integrada", async () => (await lastState())?.state === "open");
   const results = [];
