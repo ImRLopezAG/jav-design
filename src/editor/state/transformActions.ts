@@ -8,6 +8,9 @@ import { MAX_OPS_EDITOR } from "../../core/operations/limits.ts";
 import { useResponsive } from "./responsive.ts";
 import { resolveNumber } from "../../core/render/resolve.ts";
 import { modesAt } from "../../core/render/theme.ts";
+import { clearMark, rangeHas, textRunsKey } from "../../core/model/textRuns.ts";
+import { boundEditOps } from "../../core/operations/instanceOps.ts";
+import type { Op } from "../../core/operations/ops.ts";
 import { sendOps, showError } from "../services/net.ts";
 import { inUndoGesture, repeatedGesture } from "./undoGesture.ts";
 import { useEditor } from "./store.ts";
@@ -88,6 +91,34 @@ export function alignSelectedText(textAlign: TextAlign): void {
   if (texts.length) sendOps(texts.map((id) => ({ op: "update", id, props: { textAlign } })), "Alinear texto");
 }
 
+/**
+ * ¿Se pueden cambiar los tramos de esta capa? La vista móvil o tablet no los guarda y en un texto vinculado son del
+ * componente: ahí el atajo solo cambia el estilo de la capa.
+ */
+function ownsRuns(doc: JavDocument, id: string, node: JavNode): boolean {
+  const { docId } = useEditor.getState();
+  const preview = useResponsive.getState().preview;
+  if (!node.textRuns?.length || (preview?.docId === docId && responsiveRoot(doc, id)?.id === preview.rootId)) return false;
+  return !boundEditOps(doc, id, { text: node.text ?? "" });
+}
+
+/** ¿Se ve todo el texto con la marca? Los tramos mandan sobre el estilo de la capa. */
+function wholeText(doc: JavDocument, id: string, node: JavNode, mark: "bold" | "italic", base: boolean): boolean {
+  if (!node.text || !ownsRuns(doc, id, node)) return base;
+  return rangeHas(node.text, node.textRuns, 0, node.text.length, mark, { bold: base, italic: base });
+}
+
+/** Cambia el estilo de la capa y suelta la marca de sus tramos, que si no la taparía. */
+function markOp(doc: JavDocument, id: string, node: JavNode, mark: "bold" | "italic", props: Record<string, unknown>): Op {
+  if (!ownsRuns(doc, id, node) || !node.textRuns!.some((r) => r[mark] !== undefined)) return { op: "update", id, props };
+  const text = node.text ?? "";
+  const runs = clearMark(text, node.textRuns, mark);
+  const inner = id.includes("/");
+  // Quitar todos los tramos de una capa vale sobre cualquier texto. Lo demás se mide sobre este, con la guarda del servidor.
+  if (!runs && !inner) return { op: "update", id, props: { ...props, textRuns: null } };
+  return { op: "update", id, expectedTextRuns: textRunsKey(node.text, node.textRuns), props: { ...props, ...(inner && { text }), textRuns: runs ?? [] } };
+}
+
 /** ⌘B: negrita (700) en los textos elegidos; si todos lo son ya, peso normal. Las otras capas se ignoran. */
 export function toggleBold(): void {
   const { doc, selection } = useEditor.getState();
@@ -96,8 +127,8 @@ export function toggleBold(): void {
   if (!texts.length || texts.length > MAX_OPS_EDITOR) return;
   // El peso que se ve: el de la vista activa y, si es una variable, su valor en los modos de la capa.
   const viewed = viewedNode(doc);
-  const bold = texts.every((t) => resolveNumber(doc, viewed(t.id, t.node).fontWeight, 400, modesAt(doc, t.id)) >= 700);
-  sendOps(texts.map((t) => ({ op: "update", id: t.id, props: { fontWeight: bold ? 400 : 700 } })), bold ? "Quitar negrita" : "Negrita");
+  const bold = texts.every((t) => wholeText(doc, t.id, t.node, "bold", resolveNumber(doc, viewed(t.id, t.node).fontWeight, 400, modesAt(doc, t.id)) >= 700));
+  sendOps(texts.map((t) => markOp(doc, t.id, t.node, "bold", { fontWeight: bold ? 400 : 700 })), bold ? "Quitar negrita" : "Negrita");
 }
 
 /** ⌘I y ⌘U: cursiva o subrayado en los textos elegidos; si todos lo tienen ya, se quita. */
@@ -108,8 +139,14 @@ export function toggleTextStyle(style: "italic" | "underline"): void {
   if (!texts.length || texts.length > MAX_OPS_EDITOR) return;
   const viewed = viewedNode(doc);
   const [key, off] = style === "italic" ? (["fontStyle", "normal"] as const) : (["textDecoration", "none"] as const);
-  const on = texts.every((t) => viewed(t.id, t.node)[key] === style);
-  sendOps(texts.map((t) => ({ op: "update", id: t.id, props: { [key]: on ? off : style } })), style === "italic" ? "Cursiva" : "Subrayado");
+  const on = texts.every((t) => {
+    const base = viewed(t.id, t.node)[key] === style;
+    return style === "italic" ? wholeText(doc, t.id, t.node, "italic", base) : base;
+  });
+  sendOps(texts.map((t) => {
+    const props = { [key]: on ? off : style };
+    return style === "italic" ? markOp(doc, t.id, t.node, "italic", props) : { op: "update", id: t.id, props };
+  }), style === "italic" ? "Cursiva" : "Subrayado");
 }
 
 /** Tamaños enviados que el documento a la vista quizá aún no refleja: otra pulsación parte del último. */

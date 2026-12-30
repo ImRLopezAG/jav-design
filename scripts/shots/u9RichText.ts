@@ -500,5 +500,63 @@ export function statesU9RichText(ctx: S8Ctx): Record<string, S8State> {
       }
     },
   };
+  // #80 + U9: el SVG lleva todos los tramos (antes salía vacío) y ⌘B sobre la capa quita la negrita de los tramos.
+  states["u9-text-svg"] = {
+    about: "U9: copiar como SVG conserva el texto con formato, igual que en el lienzo, y ⌘B alterna la capa entera",
+    timeout: 60_000,
+    run: async (p) => {
+      const name = "u9-text-svg";
+      const previous = (await ctx.rpc<{ active: string }>("listDocuments", {})).active;
+      const { id: docId } = await ctx.rpc<{ id: string }>("createDocument", { name: "shot-u9-svg", template: "blank" });
+      const world = (id: string) => `document.querySelector('[data-jav-world] [data-jav-id="${id}"]')`;
+      const click = async (id: string) => {
+        const at = await p.eval<{ x: number; y: number }>(`(() => { const r = ${world(id)}.getBoundingClientRect(); return { x: r.x + 20, y: r.y + 12 }; })()`);
+        for (const type of ["mousePressed", "mouseReleased"]) await p.send("Input.dispatchMouseEvent", { type, ...at, button: "left", buttons: type === "mousePressed" ? 1 : 0, clickCount: 1, pointerType: "mouse" });
+        await p.wait(300);
+      };
+      const menu = async (id: string, label: string) => {
+        const at = await p.eval<{ x: number; y: number }>(`(() => { const r = ${world(id)}.getBoundingClientRect(); return { x: r.x + 20, y: r.y + 12 }; })()`);
+        for (const type of ["mousePressed", "mouseReleased"]) await p.send("Input.dispatchMouseEvent", { type, ...at, button: "right", buttons: type === "mousePressed" ? 2 : 0, clickCount: 1, pointerType: "mouse" });
+        await p.wait(300);
+        return p.eval<boolean>(`(() => { const b = [...document.querySelectorAll('[role="menuitem"]')].find((x) => x.textContent.includes(${JSON.stringify(label)})); b?.click(); return !!b; })()`);
+      };
+      try {
+        await ctx.rpc("batch", { docId, ops: [
+          { op: "insert", node: { id: "svg-rich", type: "text", x: 40, y: 40, width: 300, fontSize: 28, lineHeight: 1.4, color: "#7c3aed", text: "Hola negrita, cursiva y un enlace bastante largo", textRuns: [{ start: 0, end: 4, bold: true }, { start: 14, end: 21, italic: true }, { start: 27, end: 33, href: "https://jav.design" }] } },
+          { op: "insert", node: { id: "svg-bold", type: "text", x: 40, y: 320, width: 300, fontSize: 28, color: "#7c3aed", text: "Todo en negrita", textRuns: [{ start: 0, end: 15, bold: true }] } },
+        ], agent: "ui-shots" });
+        await p.reload();
+        await p.wait(1500);
+        await p.eval(`Object.defineProperty(navigator, "clipboard", { configurable: true, value: { write: async ([item]) => { window.__svg = await (await item.getType("text/plain")).text(); }, writeText: async (t) => { window.__svg = t; } } })`);
+        await click("svg-rich");
+        ctx.expect(name, await menu("svg-rich", "Copiar como SVG"), "el menú ofrece «Copiar como SVG»");
+        for (let i = 0; i < 40 && !(await p.eval<boolean>("!!window.__svg")); i++) await p.wait(200);
+        const svg = await p.eval<string>("window.__svg ?? ''");
+        const words = svg.replace(/<style>.*?<\/style>|<desc>.*?<\/desc>/gs, "").replace(/<[^>]+>/g, "");
+        ctx.expect(name, words.replace(/\s+/g, " ").trim() === "Hola negrita, cursiva y un enlace bastante largo", `el SVG lleva todo el texto (${JSON.stringify(words)})`);
+        ctx.expect(name, !svg.includes("ráster") && !svg.includes("<image"), "como texto, sin imagen");
+        ctx.expect(name, /<tspan[^>]*font-weight="700"[^>]*>Hola</.test(svg), "negrita");
+        ctx.expect(name, /<tspan[^>]*font-style="italic"[^>]*>cursiva</.test(svg), "cursiva");
+        ctx.expect(name, /<tspan[^>]*text-decoration="underline"[^>]*>enlace</.test(svg), "enlace subrayado");
+        // Lienzo a la izquierda y el SVG copiado a su derecha, a la misma escala, para comparar a la vista.
+        await p.key("Escape", "Escape", 27);
+        await p.eval(`(() => { const r = ${world("svg-rich")}.getBoundingClientRect(); const i = new Image(); i.id = "svg-check"; i.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(window.__svg); i.style.cssText = \`position:fixed;z-index:9999;left:\${r.right + 20}px;top:\${r.top}px;width:\${r.width}px;height:\${r.height}px\`; document.body.append(i); return i.decode().then(() => true); })()`);
+        await ctx.shotAs(p, `${name}-compare`);
+        await p.eval(`document.getElementById("svg-check")?.remove()`);
+
+        const bold = async () => (await ctx.rpc<{ nodes: { fontWeight?: number; textRuns?: unknown[] }[] }>("getNodes", { docId, ids: ["svg-bold"] })).nodes[0]!;
+        const shown = `getComputedStyle((() => { let e = ${world("svg-bold")}; while (e.firstElementChild) e = e.firstElementChild; return e; })()).fontWeight`;
+        await click("svg-bold");
+        for (const want of ["400", "700"]) {
+          await p.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "b", code: "KeyB", windowsVirtualKeyCode: 66, modifiers: 4 });
+          await p.send("Input.dispatchKeyEvent", { type: "keyUp", key: "b", code: "KeyB", windowsVirtualKeyCode: 66, modifiers: 4 });
+          await p.wait(700);
+          ctx.expect(name, (await p.eval<string>(shown)) === want, `⌘B deja el texto en ${want} (${JSON.stringify(await bold())})`);
+        }
+      } finally {
+        await ctx.rpc("openDocument", { id: previous }).catch(() => null);
+      }
+    },
+  };
   return states;
 }

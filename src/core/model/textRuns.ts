@@ -199,6 +199,11 @@ export function toggleMark(text: string, runs: readonly TextRun[] | undefined, s
   return compact(runsFrom(text, marks));
 }
 
+/** Quita una marca de todo el texto (manda la del nodo) y conserva las demás y los enlaces. */
+export function clearMark(text: string, runs: readonly TextRun[] | undefined, mark: "bold" | "italic"): TextRun[] | undefined {
+  return compact(runsFrom(text, marksOf(text, runs).map(({ [mark]: _old, ...rest }) => rest)));
+}
+
 /** Pone (`href`) o quita (`null`) el enlace del rango. El enlace se valida antes con `isSafeHref`. */
 export function setLink(text: string, runs: readonly TextRun[] | undefined, start: number, end: number, href: string | null): TextRun[] | undefined {
   const [a, b] = snapRange(text, start, end);
