@@ -4,6 +4,7 @@
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { verifyV7 } from "./plan.ts";
+import { coveredHelpersOf, type CoveredHelpers } from "./coveredCollector.ts";
 
 export interface Ident { pid: number; startUs: number }
 export interface ProcEntry { pid: number; ppid: number; startUs: number; uid: number; comm: string; path: string | { errno: number } }
@@ -33,15 +34,18 @@ export interface V7 {
   scenario: { gateCommand(id: string, sink: "cdp", nonce: string, expect: Expect): GateCommand | { missing: string }; gateDriverJs(cmd: GateCommand): string; startOverCdp(page: { send(m: string, p?: Record<string, unknown>): Promise<Record<string, unknown>> }, nonce: string): Promise<boolean>; finalReport(r: GateReport[]): GateReport | null };
   run: { launchArgs(app: string, env: Record<string, string>, stdout: string, stderr: string, extra: readonly string[], doc?: string): string[]; pickRoot(procs: readonly ProcEntry[], exe: string, after: number): (Ident & { path: string }) | undefined | "ambiguous"; ancestorChain(procs: readonly ProcEntry[], pid: number): Ident[]; receiptFrom(cmd: GateCommand, r: GateReport | null, saved: string | undefined, env?: unknown): { checks: Record<string, boolean>; invalid: string[]; refused?: string }; fixtureDocProof(entries: readonly string[], saved: string | undefined, fixture: { cards: number; nodes: number }): { problems: string[] }; identityOf(r: GateReport, fixture: string): { problems: string[] }; countNodes(doc: unknown): number };
   fixtures: { makeDoc(cards: number, seed?: number): unknown };
+  /** Ayudantes v7 para `sampleCoveredWindow` (solo modo cubierto); los demás modos no los usan. */
+  covered: CoveredHelpers;
 }
 
 export async function loadV7(root: string): Promise<V7> {
   const pin = verifyV7(root);
   if (pin.problems.length) throw new Error(`herramienta v7 no fijada: ${pin.problems.join("; ")}`);
   const m = (p: string) => import(pathToFileURL(join(root, p)).href);
-  const [sampler, collector, platform, scenario, run, fixtures] = await Promise.all([
+  const [sampler, collector, platform, scenario, run, fixtures, probe, contract] = await Promise.all([
     m("scripts/bench/electrobun/nativeSampler.ts"), m("scripts/bench/electrobun/gateCollector.ts"), m("scripts/bench/electrobun/gatePlatform.ts"),
     m("scripts/bench/electrobun/gateScenario.ts"), m("scripts/bench/electrobun/gateRun.ts"), m("scripts/bench/fixtures.ts"),
+    m("scripts/bench/electrobun/launchServicesProbe.ts"), m("scripts/bench/electrobun/contract.ts"),
   ]);
-  return { root, sampler, collector, platform, scenario, run, fixtures } as V7;
+  return { root, sampler, collector, platform, scenario, run, fixtures, covered: coveredHelpersOf({ sampler, probe, contract }) } as V7;
 }

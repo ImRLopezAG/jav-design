@@ -7,7 +7,8 @@ import { randomUUID } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { get } from "node:http";
-import { tmpdir } from "node:os";
+import { tmpdir, availableParallelism } from "node:os";
+import { sampleCoveredWindow, type CoveredSampler, type CoveredWindowOptions } from "./coveredCollector.ts";
 import { join } from "node:path";
 import { assertSafePorts } from "../../safePorts.ts";
 import { COVERED_AMENDMENT, CURRENT_SCENARIOS, FIXTURES, FOCUS_AMENDMENT, RUNS } from "./contract.ts";
@@ -244,7 +245,11 @@ export async function runSlot(ctx: Ctx, frozen: ArmSpec, slot: Slot, index: numb
       const diskPoll = async () => { while (diskPolling && diskSeen === undefined) { if (savedText()?.includes(cmd.text)) diskSeen = Date.now(); await sleep(10); } };
       let diskTask: Promise<void> | undefined;
       stopDisk = () => { diskPolling = false; return diskTask; };
-      const win = await v7.collector.sampleGateWindow(sampler, {
+      const collect = covered
+        ? (options: CoveredWindowOptions) => sampleCoveredWindow(v7.covered, sampler as unknown as CoveredSampler, options)
+        : (options: CoveredWindowOptions) => v7.collector.sampleGateWindow(sampler, options as unknown as Record<string, unknown>);
+      const win = await collect({
+        logicalCpus: availableParallelism(),
         root, ancestors, durationMs: sc.windowMs, intervalMs: RUNS.samplerIntervalMs, uid: process.getuid!(), expected: expectedFor(arm),
         callbacks: {
           onStart: async () => {
@@ -280,6 +285,7 @@ export async function runSlot(ctx: Ctx, frozen: ArmSpec, slot: Slot, index: numb
         },
       });
       detail.window = win;
+      if (covered) entry.accounting = { footprintMedianUpperMiB: win.gate.physFootprintMedianUpperMiB ?? null, cpuSecondsUpper: win.gate.cpuSecondsUpper ?? null, unknownCount: win.unknown.length };
       if (!win.valid) errors.push(...win.reasons.map((r) => `ventana: ${r}`));
       else Object.assign(entry.metrics, {
         footprintMedianMiB: win.gate.physFootprintMedianMiB!, ...(win.gate.physFootprintMedianUpperMiB != null ? { footprintMedianUpperMiB: win.gate.physFootprintMedianUpperMiB } : {}),

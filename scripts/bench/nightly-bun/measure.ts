@@ -81,7 +81,8 @@ export interface LedgerEntry { slot: number; round: number; arm: "baseline" | "c
   /** Solo en modo cubierto: intento de par (`escenario/ronda/w|m#intento`) y evidencia comparada entre brazos. */
   pair?: string; pairEvidence?: PairEvidence;
   /** Modo cubierto: las métricas de una corrida inválida (p. ej. rAF lento) se conservan aquí, nunca en `metrics`. */
-  retainedMetrics?: Record<string, number> }
+  retainedMetrics?: Record<string, number>;
+  accounting?: { footprintMedianUpperMiB: number | null; cpuSecondsUpper: number | null; unknownCount: number } }
 /** Estado observado de una corrida en modo cubierto: obstrucción nativa, ventana y actividad del renderer. */
 export interface PairEvidence { obstruction: string[]; window: string; renderer: { visibility: string; rafOk: boolean; fps: number[] } }
 export type PairVerdict = { pair: string; accepted: true } | { pair: string; accepted: false; reason: string };

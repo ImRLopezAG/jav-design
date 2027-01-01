@@ -151,11 +151,12 @@ export function currentFocusContractDigest(): string {
  * nunca en el producto) para que una ventana tapada no estrangule el renderer. Se mantienen la pantalla desbloqueada,
  * `visibilityState` visible, rAF estricto, el conductor completo y el llavero simulado. SecurityAgent: solo aparece,
  * si aparece, en la lista de ventanas de solo lectura; nunca se interactúa con él. Contrato y huella aparte. */
-export const CURRENT_COVERED_CONTRACT_VERSION = 1;
+export const CURRENT_COVERED_CONTRACT_VERSION = 2;
 export const COVERED_AMENDMENT = {
   date: "2027-01-01",
   label: "relative comparison, window possibly covered",
   pairRafMaxRelativeDifference: 0.1,
+  accounting: "positive membership; live unknown usage or null memory upper; CPU lifetime bounds; no gain from incomplete upper",
   startupObservation: "desde primera observación nativa; sin prueba de visibilidad anterior a CDP",
   obstructionFields: ["owner", "layer", "alpha", "x", "y", "width", "height"],
   cdp: FOCUS_AMENDMENT.cdp,

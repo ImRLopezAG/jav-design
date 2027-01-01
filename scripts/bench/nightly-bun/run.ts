@@ -12,6 +12,8 @@
  * corridas interleavadas con registro reanudable en `<out>/<planHash>/ledger.jsonl` y `summary.json`. `final` exige
  * el resumen `quick` de los mismos artefactos y fase. Detalle: docs/research/nightly-bun-measurement-contract.md
  */
+import { coveredGain } from "./coveredCollector.ts";
+import { median } from "./measure.ts";
 import { spawn } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -182,7 +184,14 @@ async function main() {
   const minN = a.stage === "quick" ? RUNS.quickPerCell : RUNS.finalPerCell;
   const counted = a.focus === "covered" ? acceptedPairEntries(ledger) : ledger;
   const done = completeness(order, counted, minN);
-  const summary = { focus: focusLabel ?? "native", ...(a.focus !== "native" ? { nativeFocus: FOCUS_AMENDMENT.nativeFocus } : {}), ...(a.focus === "covered" ? { pairs: [...pairVerdicts(ledger).values()] } : {}), stage: a.stage, phase: a.phase, expect, minN, mode: a.mode, batchClosed, complete: done.complete && !stop.signal.aborted && !batchClosed, missing: done.missing, rows: summarize(counted, minN), scenarios: scenariosFor(a.mode).map((s) => s.id), packageBytes: { baseline: plan.baseline.size?.bytes, candidate: plan.candidate?.size?.bytes } };
+  const resourceGain = a.focus === "covered" ? [...new Set(counted.map(e => e.scenario))].flatMap(scenario => {
+    const b = counted.filter(e => e.scenario === scenario && e.arm === "baseline" && !e.warmup);
+    const c = counted.filter(e => e.scenario === scenario && e.arm === "candidate" && !e.warmup);
+    if (!b.length || !c.length || !b.every(e => Number.isFinite(e.metrics.footprintMedianMiB))) return [];
+    const upper = c.map(e => e.accounting?.footprintMedianUpperMiB);
+    return [{ scenario, memory: coveredGain({ nominal: median(b.map(e => e.metrics.footprintMedianMiB!)) }, { upper: upper.every(v => v != null && Number.isFinite(v)) ? median(upper as number[]) : null }) }];
+  }) : undefined;
+  const summary = { ...(resourceGain ? { resourceGain, resourceScope: "nominal changes are descriptive; incomplete upper bounds never establish a gain" } : {}), focus: focusLabel ?? "native", ...(a.focus !== "native" ? { nativeFocus: FOCUS_AMENDMENT.nativeFocus } : {}), ...(a.focus === "covered" ? { pairs: [...pairVerdicts(ledger).values()] } : {}), stage: a.stage, phase: a.phase, expect, minN, mode: a.mode, batchClosed, complete: done.complete && !stop.signal.aborted && !batchClosed, missing: done.missing, rows: summarize(counted, minN), scenarios: scenariosFor(a.mode).map((s) => s.id), packageBytes: { baseline: plan.baseline.size?.bytes, candidate: plan.candidate?.size?.bytes } };
   writeFileSync(join(dir, "summary.json"), JSON.stringify(summary, null, 2), { mode: 0o600 });
   console.table(summary.rows.map((r) => ({ scenario: r.scenario, metric: r.metric, base: r.baseline?.median, cand: r.candidate?.median, n: `${r.baseline?.n ?? 0}/${r.candidate?.n ?? 0}`, change: r.change === null ? "—" : `${(r.change * 100).toFixed(1)} %` })));
 }

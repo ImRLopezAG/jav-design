@@ -315,3 +315,5 @@ Calificación Nightly: los arneses nativos aceptan el paquete explícito y `--ba
 El experimento de bytecode embebido (`docs/research/nightly-bun-embedded-bytecode.md`) mide solo backend caliente; las primeras copias nuevas fueron más lentas que Node. El producto incorpora ahora entradas explícitas y recursos físicos enumerados; la medición final debe comparar paquetes del mismo árbol limpio y repetir las copias nuevas. No atribuir resultados del experimento a la app final.
 
 El banco Nightly admite `--focus covered` para la comparación relativa autorizada con obstrucción registrada e idéntica, rAF estricto y argumentos de prueba simétricos. Nunca toca SecurityAgent ni cambia la app instalada. El colector v7 se indica por `--v7` o `JAV_BENCH_V7_ROOT`, sin rutas personales en el código. Ver `docs/sprints/performance.md`.
+
+La contabilidad cubierta de Nightly usa `scripts/bench/nightly-bun/coveredCollector.ts`: atribución positiva, desconocidos registrados con cotas y `null` para memoria superior ilegible. Nunca presentar un cambio nominal como ganancia demostrada sin comparar las cotas. Los modos históricos mantienen el colector v7 fijado.

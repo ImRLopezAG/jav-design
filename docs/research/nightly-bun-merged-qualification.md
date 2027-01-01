@@ -2,6 +2,8 @@
 
 2027-01-01, macOS arm64. Estado: **IPC de salida, paquetes y MCP comprobados; comparación de app y cierre final bloqueados por la visibilidad**. No se ha hecho push, PR ni instalación.
 
+La correspondencia entre los SHA locales de los recibos y la historia publicable está en `nightly-bun-publication-provenance.md`. Los recibos y firmas originales se conservan sin modificar.
+
 ## Fuente y paquetes
 
 Se obtuvo del fork y verificó `d6b20087ccae943e0864cf25760df8daac69e19d`. La integración normal, sin rebase, es `088e5cf1bb74b424dcb707404b40ff0812985e6d`. Los cambios de escritorio ya estaban presentes mediante `143e4f35`; esta integración añadió los cambios mínimos del lienzo. Los arneses posteriores quedan en `aacd3871c8601644ee7eb829023f6465ea20a0d1`, commit limpio de los paquetes comprobados.
