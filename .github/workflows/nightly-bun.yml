@@ -97,6 +97,14 @@ jobs:
           sudo install -o root -g root -m 4755 "$dir/chrome_sandbox" "$dir/chrome-sandbox"
           "$dir/chrome" --version | grep -F "$version"
           echo "CHROME_PATH=$dir/chrome" >> "$GITHUB_ENV"
+      # El primer arranque de Chrome en un runner de macOS (verificación del sistema, disco frío) puede agotar por sí solo
+      # el plazo de una capa de código. Se hace aquí, sin cambiar el plazo del producto ni repetir la prueba.
+      - name: Start Chrome once on macOS
+        if: runner.os == 'macOS'
+        timeout-minutes: 3
+        shell: bash
+        run: |
+          "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --no-first-run --user-data-dir="$(mktemp -d)" --dump-dom about:blank > /dev/null
       - name: Smoke the packaged server, MCP and handoff
         shell: bash
         run: |
