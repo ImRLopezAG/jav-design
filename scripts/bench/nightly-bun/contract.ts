@@ -157,7 +157,7 @@ export const COVERED_AMENDMENT = {
   label: "relative comparison, window possibly covered",
   pairRafMaxRelativeDifference: 0.1,
   accounting: "positive membership; live unknown usage or null memory upper; CPU lifetime bounds; no gain from incomplete upper",
-  startupObservation: "desde primera observación nativa; sin prueba de visibilidad anterior a CDP",
+  startupObservation: "geometría exigida tras armed; preparación registrada; sin prueba de visibilidad anterior a CDP",
   obstructionFields: ["owner", "layer", "alpha", "x", "y", "width", "height"],
   cdp: FOCUS_AMENDMENT.cdp,
   arms: "ambos Electron, mismas fuentes, misma ventana, mismos interruptores",

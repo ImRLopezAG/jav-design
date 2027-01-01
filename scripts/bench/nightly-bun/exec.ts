@@ -183,7 +183,7 @@ export async function runSlot(ctx: Ctx, frozen: ArmSpec, slot: Slot, index: numb
         }, (e: Error) => ({ atMs: Date.now(), ok: false, reason: e.message }));
         // Arranque: no existe ventana antes de crearla. Desde la primera observación propia, toda lectura cuenta,
         // incluso si todavía no hay CDP ni «armed» (una ventana cubierta nunca se descarta como preparación).
-        if (s.windowPresent) geometryStartMs ??= s.atMs;
+        if (s.windowPresent && (!covered || readySeenAt !== undefined)) geometryStartMs ??= s.atMs;
         geometry.push(s);
         if (!s.ok && (geometryStartMs !== undefined || readySeenAt !== undefined)) ac.abort(new Error(`geometría: ${s.reason}`));
       }
@@ -225,7 +225,7 @@ export async function runSlot(ctx: Ctx, frozen: ArmSpec, slot: Slot, index: numb
       if (sc.kind === "startup") {
         detail.startupFocusScope = "geometría desde la primera ventana observada; rAF comprobado después del arranque";
         if (!covered && (geometryStartMs === undefined || geometryStartMs > marks.page!)) errors.push("arranque: ventana no observada antes de conectar CDP");
-        if (covered) detail.startupFocusScope = "comparación relativa: geometría desde la primera observación nativa; no acredita visibilidad anterior a CDP";
+        if (covered) detail.startupFocusScope = "comparación relativa: geometría desde la primera observación tras armed; preparación conservada sin acreditar visibilidad anterior a CDP";
       }
       await rafCheck(cdp.send, sc.kind === "startup" ? "tras-arranque" : "antes", detail, errors);
     }
