@@ -16,6 +16,8 @@ No añadir un vaciado síncrono en cada movimiento ni en el pan. Los casos de do
 
 `NodeView` lee patch, estado de edición y patch de máscara mediante `useNodeViewState`, con instantánea estable y notificación por id. Los cambios ajenos no despiertan el nodo, y los cambios simultáneos propios/de máscara producen un solo aviso. No modifica el árbol DOM, estilos, selección ni el camino de exportación. La prueba `tests/editor/state/renderStore.test.ts` cubre reemplazo de máscara, edición, ids reutilizados, desconexión y avisos simultáneos. Ver el contrato de invalidación en [rendimiento](performance.md).
 
+Las colisiones verticales de etiquetas consultan celdas vecinas de 1 × 16 px. El predicado sigue siendo `abs(dx) < 1 && abs(dy) < 16`, con el mismo orden y prioridad de selección. El reparto horizontal no cambia. La prueba diferencial de `frameLabelLayout.test.ts` protege límites fraccionarios, negativos y empates sin tolerancias visuales nuevas.
+
 ## Atajos de teclado
 
 Inicio, el menú, la paleta y «?» abren el mismo diálogo de Arc. `app/ShortcutsDialog.tsx` carga `features/shortcuts/` bajo demanda y conserva el diálogo durante la salida. Desde Inicio se mantiene el proyecto seleccionado y el foco vuelve al control que abrió la ayuda. Escape borra primero la consulta o la selección de una acción y después cierra la ayuda.
