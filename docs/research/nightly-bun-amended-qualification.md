@@ -28,4 +28,4 @@ El escaneo encontró rutas personales en commits locales anteriores, aunque no c
 
 ## Resultado final
 
-La serie relativa quedó incompleta y se detuvo. El recuento definitivo, las suites y el alcance se documentan en `nightly-bun-merged-qualification.md` y `nightly-bun-results/final-covered-status.json`. No se publica la rama mientras siga pendiente esta calificación.
+La serie relativa quedó incompleta y se detuvo. El recuento definitivo, las suites y el alcance se documentan en `nightly-bun-merged-qualification.md` y `nightly-bun-results/final-covered-status.json`. La publicación de la rama está autorizada para habilitar los builds nativos aunque esta calificación quede incompleta; no equivale a aprobar la integración. El banco de app queda detenido.

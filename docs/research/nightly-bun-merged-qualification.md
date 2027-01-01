@@ -1,6 +1,6 @@
 # Calificación tras integrar d6b20087
 
-2027-01-01, macOS arm64. Estado: **IPC de salida, paquetes y MCP comprobados; comparación relativa de app incompleta; publicación pausada**. No se ha hecho push, PR ni instalación.
+2027-01-01, macOS arm64. Estado: **IPC de salida, paquetes y MCP comprobados; comparación relativa de app no disponible; rama autorizada para calificación nativa**. No se ha hecho push, PR ni instalación.
 
 La correspondencia entre los SHA locales de los recibos y la historia publicable está en `nightly-bun-publication-provenance.md`. Los recibos y firmas originales se conservan sin modificar.
 
@@ -79,4 +79,4 @@ La suite Node final sobre `e1615a9a`, con concurrencia 8 y Chrome configurado, t
 
 Las revisiones independientes amplias de corrección y seguridad están completas. Se corrigió la lectura de contenido de un candado ajeno y tres casos de contabilidad del colector cubierto: reapertura de identidad desconocida, CPU previa a la promoción de procesos y doble cómputo de externos declarados. Los controles históricos v7 no cambiaron. Detalles del diagnóstico y de las revisiones en `nightly-bun-amended-qualification.md`.
 
-La publicación permanece pausada por la calificación incompleta. macOS x64, Windows y Linux están **configurados, no verificados**; no se lanzó el workflow remoto. Foco/teclado nativo, diálogo gráfico de salida, proveedores con credenciales, asociaciones instaladas, notificaciones y segunda pantalla mantienen sus límites anteriores. No se hizo push, PR ni instalación.
+Se autoriza publicar únicamente la rama para habilitar la calificación nativa; esto no aprueba una integración ni el backend como predeterminado. La comparación de app completa no está disponible (4/10 arranque, 4/10 guardado, 1/10 Inicio, 0/10 los otros escenarios), sin afirmación de ahorro. No se reintenta el banco. macOS x64, Windows y Linux están **configurados, no verificados**; no se lanzó el workflow remoto. Foco/teclado nativo, diálogo gráfico de salida, proveedores con credenciales, asociaciones instaladas, notificaciones y segunda pantalla mantienen sus límites anteriores. No se autoriza PR, instalación ni integración.
