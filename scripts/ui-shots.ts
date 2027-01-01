@@ -549,20 +549,93 @@ const STATES: Record<string, ShotState> = {
       for (let i = 0; i < 40 && !(await p.eval<boolean>(`!!document.querySelector('[data-web-frame-bar]')`)); i++) await p.wait(100);
       expect("web-frame-bar", await p.eval<boolean>(`!!document.querySelector('[data-web-frame-bar]')`), "falta la barra del frame web");
       expect("web-frame-bar", await p.eval<boolean>(`[...document.querySelectorAll('[data-web-frame-bar] button')].some((b) => b.getAttribute('aria-label')?.startsWith('Convertir en capas'))`), "falta «Convertir en capas»");
-      // Con la web viva hay dos botones más (Historial y Captura), que sin escritorio no salen: se simulan con copias.
+      // Arrastrar el frame: la barra lo sigue durante el gesto (vista previa), no al soltar.
+      const rects = () => p.eval<{ bar: { x: number; y: number }; face: { x: number; y: number } }>(`(() => { const b = document.querySelector('[data-web-frame-bar]').getBoundingClientRect(); const f = document.querySelector('[data-jav-web-face]').getBoundingClientRect(); return { bar: { x: b.left, y: b.top }, face: { x: f.left, y: f.top } }; })()`);
+      const before = await rects();
+      const sx = before.face.x + 200, sy = before.face.y + 200;
+      await p.send("Input.dispatchMouseEvent", { type: "mousePressed", x: sx, y: sy, button: "left", clickCount: 1 });
+      for (let i = 1; i <= 8; i++) { await p.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: sx + i * 15, y: sy + i * 10, button: "left", buttons: 1 }); await p.wait(16); }
+      await p.wait(100);
+      const during = await rects();
+      const dBar = { x: during.bar.x - before.bar.x, y: during.bar.y - before.bar.y }, dFace = { x: during.face.x - before.face.x, y: during.face.y - before.face.y };
+      expect("web-frame-bar", Math.abs(dFace.x) > 50 && Math.abs(dBar.x - dFace.x) < 2 && Math.abs(dBar.y - dFace.y) < 2, `la barra sigue al frame durante el arrastre: barra ${JSON.stringify(dBar)} · frame ${JSON.stringify(dFace)}`);
+      await p.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: sx + 120, y: sy + 80, button: "left", clickCount: 1 });
+      await p.wait(300);
+      expect("web-frame-bar", !(await p.eval<boolean>(`!!document.querySelector('[aria-label="Minimapa"]')`)), "el minimapa está oculto por defecto");
+      // La barra mide lo que el frame a cualquier ancho (también móvil o alejado): ningún control visible se sale; lo
+      // que no cabe pasa a «Más». Con la web viva hay dos botones más (Historial, siempre visible, y Captura) y con el frame
+      // redimensionado, «Tamaño real»: se simulan con copias.
       const overflow = await p.eval<string[]>(`(() => {
-        const bar = document.querySelector('[data-web-frame-bar]'), last = bar.querySelector(':scope > button:last-of-type'), width = bar.style.width;
-        const copies = [0, 1].map(() => bar.insertBefore(last.cloneNode(true), last));
+        const bar = document.querySelector('[data-web-frame-bar]'), width = bar.style.width;
+        const wide = bar.querySelectorAll('[data-bar-wide]'), host = wide[wide.length - 1], sample = host.querySelector('button');
+        const copies = [host.appendChild(sample.cloneNode(true)), host.appendChild(sample.cloneNode(true)), bar.insertBefore(sample.cloneNode(true), bar.querySelectorAll(':scope > [data-bar-wide]')[1])];
         const bad = [];
-        for (let w = 460; w <= 900; w += 4) {
+        for (let w = 112; w <= 900; w += 4) {
           bar.style.width = w + "px";
-          const over = Math.ceil(last.getBoundingClientRect().right - (bar.getBoundingClientRect().right - 8));
+          const right = bar.getBoundingClientRect().right - 4;
+          const over = Math.max(0, ...[...bar.querySelectorAll('button, label')].filter((el) => el.getClientRects().length).map((el) => Math.ceil(el.getBoundingClientRect().right - right)));
           if (over > 0) bad.push(w + " px: +" + over);
         }
+        bar.style.width = "390px";
+        const more = !!bar.querySelector('button[aria-label="Más acciones del navegador"]')?.getClientRects().length;
+        if (!more) bad.push("390 px: sin «Más»");
         copies.forEach((c) => c.remove()); bar.style.width = width;
         return bad;
       })()`);
       expect("web-frame-bar", overflow.length === 0, `los botones se salen de la barra (${overflow.slice(0, 4).join(", ")})`);
+      // «Tamaño real»: solo aparece con el frame redimensionado y le devuelve el tamaño de su dispositivo (un ⌘Z).
+      const realBtn = `[data-web-frame-bar] button[aria-label^="Tamaño real"]`;
+      const webId = await p.eval<string>(`document.querySelector('[data-jav-web-face]').closest('[data-jav-id]').getAttribute('data-jav-id')`);
+      const sizeOf = async () => (await rpc<{ nodes: { width?: number; height?: number }[] }>("getNodes", { ids: [webId], depth: 0 })).nodes[0];
+      expect("web-frame-bar", !(await p.eval<boolean>(`!!document.querySelector('${realBtn}')`)), "«Tamaño real» no aparece con el tamaño del dispositivo");
+      await rpc("batch", { ops: [{ op: "update", id: webId, props: { width: 1992, height: 1432 } }] });
+      for (let i = 0; i < 30 && !(await p.eval<boolean>(`!!document.querySelector('${realBtn}')`)); i++) await p.wait(100);
+      expect("web-frame-bar", await p.eval<boolean>(`!!document.querySelector('${realBtn}')`), "falta «Tamaño real» con el frame redimensionado");
+      await shotAs(p, "web-frame-bar-resized");
+      await p.click(realBtn);
+      for (let i = 0; i < 30 && (await sizeOf())?.width !== 1440; i++) await p.wait(100);
+      const real = await sizeOf();
+      expect("web-frame-bar", real?.width === 1440 && real?.height === 900, `«Tamaño real» vuelve a 1440 × 900 (${JSON.stringify(real)})`);
+      for (let i = 0; i < 30 && (await p.eval<boolean>(`!!document.querySelector('${realBtn}')`)); i++) await p.wait(100);
+      expect("web-frame-bar", !(await p.eval<boolean>(`!!document.querySelector('${realBtn}')`)), "«Tamaño real» desaparece tras volver al tamaño real");
+      await p.keyMod("z", "KeyZ", 90, 4);
+      for (let i = 0; i < 30 && (await sizeOf())?.width !== 1992; i++) await p.wait(100);
+      expect("web-frame-bar", (await sizeOf())?.width === 1992, "⌘Z deshace «Tamaño real» en un paso");
+      await p.click(realBtn);
+      for (let i = 0; i < 30 && (await sizeOf())?.width !== 1440; i++) await p.wait(100);
+      // «Ajustar a la vista»: desde lejos y desde muy cerca, el frame y su barra quedan enteros dentro del lienzo y lo
+      // llenan por un lado (sube y baja el zoom).
+      const fitInfo = () => p.eval<{ vp: DOMRect; face: DOMRect; bar: DOMRect }>(`(() => { const j = (e) => JSON.parse(JSON.stringify(e.getBoundingClientRect())); return { vp: j(document.querySelector('[data-jav-viewport]')), face: j(document.querySelector('[data-jav-web-face]')), bar: j(document.querySelector('[data-web-frame-bar]')) }; })()`);
+      for (const label of ["alejado", "cerca"] as const) {
+        // Mueve la cámara con la rueda (⌘ = zoom) para partir de un encuadre distinto.
+        const vp = (await fitInfo()).vp;
+        for (let i = 0; i < 12; i++) await p.send("Input.dispatchMouseEvent", { type: "mouseWheel", x: vp.x + 40, y: vp.y + vp.height - 80, deltaX: 0, deltaY: label === "alejado" ? 300 : -300, modifiers: 4 });
+        await p.wait(300);
+        const start = (await fitInfo()).face.width;
+        const fitBtn = `[data-web-frame-bar] button[aria-label="Ajustar a la vista"]`;
+        const visible = await p.eval<boolean>(`!!document.querySelector('${fitBtn}')?.getClientRects().length`);
+        if (visible) await p.click(fitBtn);
+        else {
+          await p.click('[data-web-frame-bar] button[aria-label="Más acciones del navegador"]');
+          await p.wait(200);
+          await p.eval(`[...document.querySelectorAll('[role="menu"] [role="menuitem"]')].find((b) => b.textContent?.includes('Ajustar a la vista'))?.click()`);
+        }
+        await p.wait(400);
+        const f = await fitInfo();
+        const inside = f.face.left >= f.vp.left - 1 && f.face.right <= f.vp.right + 1 && f.bar.top >= f.vp.top - 1 && f.face.bottom <= f.vp.bottom + 1;
+        const fills = f.face.width >= (f.vp.width - 64 - 32) - 2 || f.face.height >= (f.vp.height - 48 - 16 - 56) - 2;
+        expect("web-frame-bar", label === "alejado" ? f.face.width > start * 1.5 : f.face.width < start / 1.5, `«Ajustar a la vista» (${label}) cambia la escala: ${start} → ${f.face.width}`);
+        expect("web-frame-bar", inside && fills, `«Ajustar a la vista» (${label}) encuadra frame y barra llenando el lienzo: ${JSON.stringify({ vp: [f.vp.left, f.vp.top, f.vp.width, f.vp.height], face: [f.face.left, f.face.top, f.face.width, f.face.height], bar: f.bar.top })}`);
+      }
+      await shotAs(p, "web-frame-bar-fit");
+      // Dispositivo móvil: la barra se estrecha con el frame y la captura final la enseña así.
+      await p.eval(`document.querySelector('[data-web-frame-bar] button[role="radio"][aria-label^="Móvil"]')?.click()`);
+      await p.wait(500);
+      const mobile = await p.eval<{ bar: number; face: number }>(`(() => ({ bar: document.querySelector('[data-web-frame-bar]').getBoundingClientRect().width, face: document.querySelector('[data-jav-web-face]').getBoundingClientRect().width }))()`);
+      expect("web-frame-bar", Math.abs(mobile.bar - Math.max(mobile.face, 112)) < 2, `en móvil la barra mide lo que el frame: ${JSON.stringify(mobile)}`);
+      await p.click('[data-web-frame-bar] button[aria-label="Más acciones del navegador"]');
+      await p.wait(300);
+      expect("web-frame-bar", await p.eval<boolean>(`[...document.querySelectorAll('[role="menu"] [role="menuitem"]')].some((b) => b.textContent?.includes('Convertir en capas'))`), "«Más» no muestra las acciones que no caben");
     },
   },
   design: {
@@ -9287,23 +9360,41 @@ function states021(): Record<string, ShotState> {
     },
   },
   "agent-agents-button-thread": {
-    about: "Con una conversación abierta el botón de agentes dice «Varios agentes: empezar una conversación nueva» y, al pulsarlo, abre un chat nuevo ya en modo grupo",
+    about: "Abrir y configurar varios agentes conserva el hilo en curso, su historial, el borrador y Detener. Se puede volver a un agente sin enviar.",
     run: async (p) => {
       const NAME = "agent-agents-button-thread";
+      await resetGroupThreads(p, ["shot-ga-0", "shot-ga-1"]);
+      await openGroupThread(p, ["Landing para Brisa Café", "Cabecera"]);
+      const draft = "Ajusta el título sin cambiar la foto";
+      await type020(p, draft);
+      const intact = () => p.eval<boolean>(`document.querySelector('.jav-composer-input')?.value === ${JSON.stringify(draft)}
+        && document.querySelector('.jav-chat')?.innerText.includes("Terminé «Nova · Cabecera»")
+        && !!document.querySelector('.jav-composer-dock button[aria-label="Detener"]')
+        && !(window.__javAgentSent ?? []).some(m => ["agent:send", "agent:launch", "agent:stop"].includes(m.type))`);
+      expect(NAME, await intact(), "no se preparó el hilo activo");
+      await p.click('button[aria-label="Ejecución: un agente"]');
+      await p.wait(200);
+      expect(NAME, await intact() && await p.eval<boolean>(`!!document.querySelector('[role="dialog"][aria-label="Ejecución"]')`), "abrir Ejecución abandonó el hilo o perdió el borrador");
+      await p.click('[aria-label="Agentes en paralelo"] [data-chip="2"]');
       await p.key("Escape", "Escape", 27);
-      await openGroupThread(p, ["Rehaz este login"]);
-      await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
-      const fresh = await p.eval<{ tip: string | null; popover: boolean } | null>(`(() => { const b = document.querySelector('button[aria-label="Varios agentes: empezar una conversación nueva"]'); return b ? { tip: b.getAttribute("data-tip"), popover: b.getAttribute("aria-haspopup") !== null } : null; })()`);
-      expect(NAME, fresh?.tip === "Varios agentes: empieza una conversación nueva" && !fresh.popover, `botón con la conversación abierta: ${JSON.stringify(fresh)}`);
-      await p.click('button[aria-label="Varios agentes: empezar una conversación nueva"]');
-      await p.wait(400);
-      const after = await p.eval<{ pill: string; task: boolean; thread: string }>(`({
-        pill: document.querySelector('button[aria-label^="Ejecución: "]')?.getAttribute("aria-label") ?? "",
-        task: !!document.querySelector('textarea[aria-label="Encargo para los agentes"]'),
-        thread: document.querySelector('[aria-label="Cambiar de conversación"]')?.textContent.trim() ?? "",
-      })`);
-      expect(NAME, /^Ejecución: \d+ agentes · /.test(after.pill) && after.task, `tras pulsarlo: ${JSON.stringify(after)}`);
+      expect(NAME, await intact() && await p.eval<boolean>(`!!document.querySelector('textarea[aria-label="Encargo para los agentes"]')`), "configurar el grupo cambió de hilo");
+      await p.click('button[aria-label="Volver al agente actual"]');
+      expect(NAME, await intact() && await p.eval<boolean>(`!!document.querySelector('textarea[aria-label="Mensaje para el agente"]')`), "volver al agente perdió el borrador");
+      await p.click('button[aria-label="Ejecución: un agente"]');
+      await p.click('[aria-label="Agentes en paralelo"] [data-chip="2"]');
+      await p.key("Escape", "Escape", 27);
+      await p.eval(`(window.__javSendFilters ??= []).push(m => m?.type === "agent:launch")`);
+      await p.click('button[aria-label="Lanzar 2 agentes"]');
+      const launch = await p.eval<{ ref: string; spec: { task: string } } | null>(`window.__javAgentSent?.find(m => m.type === "agent:launch") ?? null`);
+      expect(NAME, launch?.spec.task === draft, "el lanzamiento no lleva el borrador del hilo");
+      if (launch) {
+        await p.eval(`window.__javInject({ type: "agent:error", ref: ${JSON.stringify(launch.ref)}, message: "Rechazo de prueba" })`);
+        expect(NAME, await until022(p, `document.querySelector('.jav-composer-input')?.value === ${JSON.stringify(draft)} && !!document.querySelector('.jav-composer-dock button[aria-label="Detener"]')`, 2000), "el rechazo no restauró el borrador en el hilo de origen");
+      }
+      await p.eval(`window.__javSendFilters.pop(); true`);
+      await p.click('button[aria-label^="Ejecución: "]');
     },
+    after: async p => { await p.reload(); },
   },
   "agent-group-bar": {
     about: "Barra del grupo: Repartir · 5 agentes (2 trabajando, terminado, error, detenido), un único animate-ping, «Detener a …» en los dos que trabajan y «Detener todos»",
@@ -9742,7 +9833,7 @@ function states021(): Record<string, ShotState> {
 // ——— Ayudantes de los estados de la spec 021 (agentes en paralelo) ———
 
 /** Estados de las specs 021 y 019: siembran hilos de grupo, enganchan el WebSocket y usan los CLI simulados. */
-const GROUP_STATE = /^(agent-(multi|group|plus-multi|launch-e2e|variants|team-status)|canvas-menu-variants)/;
+const GROUP_STATE = /^(agent-(agents-button-thread|multi|group|plus-multi|launch-e2e|variants|team-status)|canvas-menu-variants)/;
 const SHOT_LANDING = "shot-landing";
 let e2eFrames: string[] = [];
 let e2eThreads: string[] = [];
@@ -11172,7 +11263,8 @@ const shotLoginExists = (p: Page) => p.eval<boolean>(`!!document.querySelector('
 /** Siembra (si falta) el frame de prueba en la página activa, por encima de todo (fuera de la vista inicial), y lo selecciona desde Capas. */
 async function selectShotLogin(p: Page) {
   for (let i = 0; i < 3; i++) await p.key("Escape", "Escape", 27);
-  if (!(await shotLoginExists(p))) {
+  // Un frame fuera de cámara puede no estar montado tras una recarga.
+  if (!(await shotLoginExists(p)) && !(await rpc<{ topLevel: { id: string }[] }>("getState", {})).topLevel.some(node => node.id === SHOT_LOGIN)) {
     await rpcBatch([{ op: "insert", node: { id: SHOT_LOGIN, type: "frame", name: SHOT_LOGIN_NAME, x: 0, y: -3000, width: 390, height: 300, fill: "#ffffff", children: [] } }]);
     await p.wait(2900); // deja pasar el resaltado de agente
   }
@@ -12186,14 +12278,115 @@ function states022(): Record<string, ShotState> {
       },
     },
     // — Captura de la selección (D6) —
+    "agent-capture-thread": {
+      about: "En un hilo abierto, recuperar el ajuste desactivado, quitar un frame y seleccionar otro vuelve a adjuntar la selección",
+      run: async (p) => {
+        const name = "agent-capture-thread";
+        await prefs022(p, { withSelection: false, captureSelection: true });
+        await p.reload();
+        await rpcBatch(["Primer frame", "Segundo frame"].map((label, index) => ({
+          op: "insert", node: { id: `shot-chat-frame-${index}`, type: "frame", name: label, x: 450 * index, y: -3000, width: 390, height: 300, children: [] },
+        })));
+        await openGroupThread(p, ["Rehaz este login"]);
+        await type020(p, "Ajusta los bordes");
+        await selectLayer(p, "shot-chat-frame-0");
+        await p.tab("Agente");
+        const chip = '.jav-selection-tag:has(svg.lucide-frame)';
+        const included = () => p.eval<string>(`document.querySelector('${chip}')?.textContent ?? ""`);
+        expect(name, !(await included()), "se ignoró el ajuste de privacidad");
+        expect(name, await p.clickText("Activar selección") && (await included()).includes("Primer frame"), "no se pudo recuperar la selección en el hilo");
+        await p.click('button[aria-label="No enviar la selección como contexto"]');
+        await remountChat(p);
+        expect(name, !(await included()), "volvió el frame descartado al cambiar de pestaña");
+        expect(name, await p.eval<boolean>(`JSON.parse(localStorage.getItem("jav.agent.prefs")).withSelection === true`), "quitar un frame desactivó todos los siguientes");
+        // Rechazo simulado para inspeccionar ambos envíos con el mismo borrador y sin usar proveedores.
+        await p.eval(`(window.__javSendFilters ??= []).push(m => {
+          if (m?.type !== "agent:send") return false;
+          setTimeout(() => window.__javInject({ type: "agent:error", ref: m.ref, message: "Rechazo de prueba" }), 30);
+          return true;
+        })`);
+        const checkSend = async (withFrame: boolean) => {
+          const sent = '(window.__javAgentSent ?? []).filter(m => m.type === "agent:send")';
+          const count = await p.eval<number>(`${sent}.length`);
+          await p.click('button[aria-label="Enviar"]');
+          expect(name, await until022(p, `${sent}.length === ${count + 1} && document.querySelector('.jav-composer-input')?.value === "Ajusta los bordes"`, 6500), "el rechazo perdió el borrador");
+          const msg = await p.eval<{ threadId: string; withSelection: boolean; attachments?: { source: string }[] } | null>(`${sent}.at(-1) ?? null`);
+          expect(name, msg?.threadId === SEED_THREAD && msg.withSelection === withFrame && !!msg.attachments?.some(a => a.source === "selection") === withFrame, "el contexto enviado no coincide con el chip");
+        };
+        await checkSend(false);
+        await selectLayer(p, "shot-chat-frame-1");
+        await p.tab("Agente");
+        expect(name, (await included()).includes("Segundo frame"), "no se adjuntó el segundo frame");
+        await p.click('button[aria-label="No enviar la selección como contexto"]');
+        await p.click('button[aria-label="Adjuntar y opciones"]');
+        const option = '[role="menuitemcheckbox"]:has(.lucide-crosshair)';
+        expect(name, await p.eval<boolean>(`document.querySelector('${option}')?.getAttribute("aria-checked") === "true"
+          && !document.querySelector('[role="menuitemcheckbox"]:has(.lucide-scan)')?.hasAttribute("aria-disabled")`), "la × alteró los controles globales del menú +");
+        await p.click(option);
+        await p.key("Escape", "Escape", 27);
+        expect(name, await p.eval<boolean>(`JSON.parse(localStorage.getItem("jav.agent.prefs")).withSelection === false`), "el menú + no desactivó el ajuste global");
+        await selectLayer(p, "shot-chat-frame-0");
+        await p.tab("Agente");
+        expect(name, !(await included()), "cambiar de frame ignoró la desactivación global");
+        await checkSend(false);
+        await p.clickText("Activar selección");
+        await checkSend(true);
+        await p.eval(`window.__javSendFilters.pop(); true`);
+      },
+      after: async p => {
+        await rpcBatch([0, 1].map(index => ({ op: "delete", id: `shot-chat-frame-${index}` })));
+        await p.reload();
+      },
+    },
     "agent-capture-chip": {
-      about: "Con una capa seleccionada y las dos preferencias: cámara en el chip de selección («Se adjuntará una captura de la selección»)",
+      about: "El frame lleva su icono y nombre truncado, con el aviso de captura automática en la ayuda",
       run: async (p) => {
         await selectShotLogin(p);
         await openNewChat(p);
-        const r = await p.eval<boolean>(`!!document.querySelector('textarea[aria-label="Mensaje para el agente"]')?.closest('[class*="@container"]')?.querySelector('.jav-composer-chip[data-tip="Se adjuntará una captura de la selección"] svg.lucide-camera')`);
-        expect("agent-capture-chip", r, "el chip de selección no lleva la cámara");
+        const r = await p.eval<boolean>(`(() => {
+          const tag = document.querySelector('.jav-selection-tag[data-tip$="Se adjuntará una captura de la selección"]');
+          return !!tag?.querySelector('svg.lucide-frame') && tag.textContent === ${JSON.stringify(SHOT_LOGIN_NAME)} && tag.scrollWidth <= tag.clientWidth;
+        })()`);
+        expect("agent-capture-chip", r, "falta el nombre, el icono o el aviso de captura, o el nombre desborda");
       },
+    },
+    "agent-capture-multiple": {
+      about: "El nombre del frame cambia por un único contador de nodos con el icono de capas desde la segunda selección",
+      run: async p => {
+        const name = "agent-capture-multiple";
+        await rpcBatch(["Sidebar", "Menú de navegación superior con un nombre muy largo para verificar el truncado", "Portada"].map((label, i) => ({
+          op: "insert", node: { id: `tag-frame-${i}`, type: "frame", name: label, x: 450 * i, y: -3600, width: 390, height: 300, children: [] },
+        })));
+        await openNewChat(p);
+        await selectLayer(p, "tag-frame-1");
+        await p.tab("Agente");
+        expect(name, await p.eval<boolean>(`(() => {
+          const label = document.querySelector('.jav-selection-tag .truncate');
+          const remove = document.querySelector('.jav-selection-remove');
+          return label.scrollWidth > label.clientWidth && remove.getAttribute('aria-description').includes(label.textContent)
+            && remove.offsetWidth >= 24 && remove.offsetHeight >= 24;
+        })()`), "el nombre largo no se recorta de forma accesible o el botón de quitar es pequeño");
+        for (const [index, label] of ["Sidebar", "2 nodos", "3 nodos"].entries()) {
+          await selectLayer(p, `tag-frame-${index}`, [], index > 0);
+          await p.tab("Agente");
+          const tag = await p.eval<boolean>(`(() => {
+            const tags = document.querySelectorAll('.jav-selection-tag');
+            const icon = tags[0]?.querySelector('svg.lucide-${index ? "layers" : "frame"}');
+            return tags.length === 1 && tags[0].textContent === ${JSON.stringify(label)} && !!icon && getComputedStyle(icon).visibility === "visible";
+          })()`);
+          expect(name, tag, `se esperaba una sola etiqueta «${label}» con su icono`);
+        }
+        await p.eval(`document.querySelector('.jav-selection-remove')?.focus()`);
+        expect(name, await p.eval<boolean>(`getComputedStyle(document.querySelector('.jav-selection-remove .lucide-x')).visibility === "visible"`), "el teclado no muestra la ×");
+        await p.eval(`document.activeElement?.blur()`);
+        await p.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+        try {
+          expect(name, await until022(p, `['.jav-selection-remove svg', '.jav-selection-symbol svg'].every(s => getComputedStyle(document.querySelector(s)).visibility === "visible")`, 1500), "en táctil deben verse juntos el icono y la ×");
+        } finally {
+          await p.send("Emulation.setTouchEmulationEnabled", { enabled: false });
+        }
+      },
+      after: async () => { await rpcBatch([0, 1, 2].map(i => ({ op: "delete", id: `tag-frame-${i}` }))); },
     },
     "agent-capture-sent": {
       about: "Enviar con selección: Enviar con aria-busy mientras captura, `agent:send` con un adjunto `source: \"selection\"` y la miniatura con la insignia «Selección»",
