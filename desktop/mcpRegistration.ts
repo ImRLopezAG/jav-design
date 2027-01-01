@@ -17,6 +17,11 @@ type Options = Parameters<typeof managedLaunch>[0] & {
   confirm: (client: Client, action: Exclude<Action, "status">) => Promise<boolean>;
   /** Entrada MCP del canal (`desktop/channel.ts`): «jav-design» en producción, «jav-design-nightly» en Nightly. */
   name?: string;
+  /**
+   * Lanzadores que registró un build anterior de este mismo canal (p. ej. Nightly con Node antes de Bun). Una entrada
+   * idéntica a uno de ellos, con su recibo propio, se actualiza al conectar; cualquier otra sigue siendo ajena.
+   */
+  previous?: readonly Parameters<typeof managedLaunch>[0]["launch"][];
 };
 const MCP_NAME_RE = /^jav-design(?:-[a-z]+)?$/;
 const scope = "user";
@@ -151,22 +156,40 @@ export function createDesktopRegistration(options: Options) {
       const run = cli(binary, executionEnv, cwd, NAME);
       const expected = managedLaunch(options, client);
       const profile = client === "claude" ? claudeFile : executionEnv.CODEX_HOME || join(home, ".codex");
-      const receipt = { client, scope, fingerprint: createHash("sha256").update(JSON.stringify({ profile, expected })).digest("hex") };
+      const receiptOf = (entry: Config) => ({ client, scope, fingerprint: createHash("sha256").update(JSON.stringify({ profile, expected: entry })).digest("hex") });
+      const receipt = receiptOf(expected);
+      const previous = (options.previous ?? []).map(launch => managedLaunch({ ...options, launch }, client))
+        .filter(entry => !isDeepStrictEqual(entry, expected));
       const path = join(directory, client + ".json");
+      let upgrade: Config | undefined;
       const read = async (): Promise<McpConnectionState> => {
+        upgrade = undefined;
         const found = await inspect(client, expected, run, claudeFile, NAME);
-        const owned = isDeepStrictEqual(await jsonFile(path, 2048), receipt);
+        const stored = await jsonFile(path, 2048);
+        const owned = isDeepStrictEqual(stored, receipt);
+        if (found === "conflict" && !owned) {
+          // Solo la entrada exacta de un build anterior con su recibo exacto: nunca una edición del usuario.
+          for (const entry of previous) {
+            if (!isDeepStrictEqual(stored, receiptOf(entry))) continue;
+            if (await inspect(client, entry, run, claudeFile, NAME) !== "existing") continue;
+            upgrade = entry;
+            return { ...base, availability: "installed", registration: "absent", note: "La conexión anterior de esta app se actualizará al conectar." };
+          }
+        }
         if (owned && found !== "existing") await rm(path, { force: true });
         return { ...base, availability: "installed", registration: owned && found === "existing" ? "managed" : found };
       };
       const before = await read();
       if (action === "status") return before;
       const required = action === "connect" ? "absent" : "managed";
-      if (before.registration !== required) return before;
+      if (before.registration !== required || (action === "disconnect" && upgrade)) return before;
+      const planned = upgrade;
       if (!await confirm(client, action)) return { ...before, note: "Operación cancelada. Se conservó el registro anterior." };
       const fresh = await read();
-      if (fresh.registration !== required) return { ...fresh, note: "El registro cambió durante la confirmación." };
-      const accepted = await run(command(client, action, expected, NAME)).then(() => true, () => false);
+      if (fresh.registration !== required || !isDeepStrictEqual(upgrade, planned)) return { ...fresh, note: "El registro cambió durante la confirmación." };
+      // Actualizar = retirar la entrada propia anterior y añadir la nueva; si la retirada falla no se añade nada.
+      const accepted = await (planned ? run(command(client, "disconnect", planned, NAME)) : Promise.resolve(""))
+        .then(() => run(command(client, action, expected, NAME))).then(() => true, () => false);
       const after = await read();
       if (!accepted) return { ...after, note: "La CLI no confirmó la operación. Se volvió a consultar el registro." };
       if (action === "connect" && after.registration === "existing") {

@@ -1,10 +1,13 @@
 /** Aceptación nativa del Sprint 8 sobre la app empaquetada, sin llamadas a proveedores.
- * npx tsx scripts/smoke-desktop-presentation.ts [--out <evidence-directory>]
+ * npx tsx scripts/smoke-desktop-presentation.ts [--out <evidence-directory>] [--app <ruta>] [--channel nightly] [--backend node|bun|bun-embedded]
+ * Sin `--app` prueba el paquete del canal (producción por defecto) en su carpeta de release; canal, backend y
+ * servidor hijo se comprueban en el manifiesto del paquete y quedan en el informe.
  * Usa perfil, documentos y ajustes aislados, llavero simulado y puertos efímeros seguros.
  * CDP observa eventos reales de fullscreen y dimensiones, sin alterar las políticas de seguridad.
  */
 import assert from "node:assert/strict";
-import { spawn, type ChildProcess } from "node:child_process";
+import { execFileSync, spawn, type ChildProcess } from "node:child_process";
+import { realpathSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, writeFile, copyFile, rm } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -12,6 +15,7 @@ import { join, resolve } from "node:path";
 import WebSocket from "ws";
 import { nativeSmokeArgs } from "./desktop-smoke-args.ts";
 import { assertSafePorts } from "./safePorts.ts";
+import { expectationFromArgs, packagePaths, selectPackage } from "./desktopPackage.ts";
 const freePort = () =>
   new Promise<number>((r, reject) => {
     const s = createServer();
@@ -82,9 +86,12 @@ const targets = async (cdpPort: number) => (await (await fetch(`http://127.0.0.1
 const argv = process.argv.slice(2);
 const outIndex = argv.indexOf('--out');
 const out = resolve(outIndex >= 0 ? argv[outIndex + 1]! : '.factory/shots/sprint8-desktop-presentation');
-const exe = resolve('release/mac-arm64/Jav Design.app/Contents/MacOS/Jav Design');
 assert.equal(process.platform, 'darwin', 'this acceptance runner targets native macOS arm64');
 assert.equal(process.arch, 'arm64');
+const appIndex = argv.indexOf('--app');
+const expected = expectationFromArgs(argv);
+const pkg = selectPackage(packagePaths(resolve('.'), expected.channel ?? 'production', appIndex >= 0 ? argv[appIndex + 1] : undefined, 'mac', 'arm64'), expected);
+const exe = pkg.exe;
 await mkdir(out, { recursive: true });
 const tmp = await mkdtemp(join(tmpdir(), 'jav-s8-desktop-'));
 const dirs = Object.fromEntries(['docs', 'userData', 'private', 'fonts', 'skills', 'models', 'downloads', 'home'].map(k => [k, join(tmp, k)]));
@@ -99,7 +106,8 @@ delete env.ELECTRON_RUN_AS_NODE;
 let app: ChildProcess | undefined;
 let output = '';
 const connections: Cdp[] = [];
-const report: Record<string, unknown> = { exe, port, cdpPort, tmp, nativeArtifact: true, providerCalls: 0, cases: {} };
+const report: Record<string, unknown> = { exe, port, cdpPort, tmp, nativeArtifact: true, providerCalls: 0, cases: {},
+  package: { channel: pkg.channel, backend: pkg.backend, buildId: pkg.manifest.buildId, commit: pkg.manifest.commit, electron: pkg.manifest.electron, runtime: pkg.manifest.runtime ?? null } };
 const cases = report.cases as Record<string, unknown>;
 async function rpc<T>(method: string, params: Record<string, unknown> = {}): Promise<T> {
   const res = await fetch(`${origin}/api/rpc`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-jav-client': 'smoke' }, body: JSON.stringify({ method, params }), signal: AbortSignal.timeout(30000) });
@@ -135,6 +143,12 @@ try {
   const editorTarget = await until('packaged editor', async () => (await targets(cdpPort)).find(t => t.type === 'page' && t.url.startsWith(origin)));
   const editor = await connect(editorTarget.webSocketDebuggerUrl);
   await editor.send('Page.enable');
+  // Quien sirve el editor debe ser el servidor del paquete elegido, de su canal.
+  const health = await rpc<{ pid: number; channel: string; buildId: string | null }>('health');
+  assert.equal(health.channel, pkg.channel, 'canal del servidor');
+  const serverComm = execFileSync('ps', ['-o', 'comm=', '-p', String(health.pid)], { encoding: 'utf8' }).trim();
+  assert.equal(realpathSync(serverComm), realpathSync(pkg.server.command), `servidor inesperado: ${serverComm}`);
+  report.server = { pid: health.pid, channel: health.channel, buildId: health.buildId, executable: serverComm };
   const browserVersion = await (await fetch(`http://127.0.0.1:${cdpPort}/json/version`)).json() as { webSocketDebuggerUrl: string };
   const browser = await Cdp.open(browserVersion.webSocketDebuggerUrl);
   connections.push(browser);
@@ -142,7 +156,7 @@ try {
   report.runtime = await browser.send('Browser.getVersion');
   const doc = await rpc<{ id: string }>('createDocument', { name: 'Sprint8 desktop synthetic', template: 'blank' });
   await rpc('batch', { agent: 'Tú', docId: doc.id, ops: [0,1].map(i => ({ op: 'insert', node: { id: `desktop-slide-${i}`, type: 'frame', name: `Native slide ${i+1}`, x: i*1360, y: 0, width: 1280, height: 720, fill: i ? '#002B49' : '#FFFFFF', speakerNotes: 'DESKTOP-NOTE-CANARY', children: [{ id: `desktop-text-${i}`, type:'text', text: `PACKAGED SLIDE ${i+1}`, x:80,y:80,fontSize:48,fontFamily:'Arial',color:i?'#FFFFFF':'#002B49' },{ id:`desktop-rect-${i}`,type:'rect',x:80,y:220,width:400,height:200,fill:'#0057D9'}] } })) });
-  await editor.send('Page.reload');
+  await editor.send('Page.navigate', { url: `${origin}/?view=editor` });
   await waitExpr(editor, `document.querySelector('[data-jav-id="desktop-slide-0"]')`, 'synthetic fixture');
   await click(editor, button('Diapositivas'));
   await waitExpr(editor, `document.querySelector('[aria-label="Más formas de presentar"]')`, 'slides panel');

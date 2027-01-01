@@ -1,11 +1,16 @@
 import { readFile } from 'node:fs/promises';
-import { Worker } from 'node:worker_threads';
+import { createLimitedWorker } from '../runtime/limitedWorker.ts';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import type { RegistryGraph, RegistryItem } from '../../core/registries/types.ts';
 import { REGISTRY_COMPILER_WORKER } from './compilerWorker.ts';
+import { EMBEDDED_BACKEND, embeddedVendorPath, embeddedWorkerUrl, type EmbeddedVendor } from '../runtime/embedded.ts';
 import { REGISTRY_RUNTIME_PACKAGES, registryTailwindBase } from './runtimeResources.ts';
 const require=createRequire(import.meta.url);
+// Embebido, los recursos de terceros están junto al ejecutable; el especificador no es literal a propósito: el
+// compilador de Bun no intenta resolverlo al empaquetar.
+const vendor=(spec:EmbeddedVendor)=>EMBEDDED_BACKEND?embeddedVendorPath(spec):require.resolve(spec);
+const workerUrl=()=>EMBEDDED_BACKEND?embeddedWorkerUrl('registry'):new URL('data:text/javascript,'+encodeURIComponent(REGISTRY_COMPILER_WORKER));
 export interface RegistryCompiled { js:string; css:string; imports:string[] }
 export function registryVirtualFiles(graph:RegistryGraph):Record<string,string>{
   const files:Record<string,string>=Object.create(null);let total=0;
@@ -55,21 +60,23 @@ export function registryCustomCss(items:RegistryItem[]):string{
 export async function compileRegistry(graph:RegistryGraph,entry:string,signal:AbortSignal):Promise<RegistryCompiled>{
  signal.throwIfAborted();const files=registryVirtualFiles(graph);if(!Object.hasOwn(files,entry))throw Error('Registry: entrada ausente');
  const input={files,entry,baseCss:await registryTailwindBase(),customCss:registryCustomCss(graph.items.map(i=>i.item)),allow:Object.keys(REGISTRY_RUNTIME_PACKAGES)};
- const wasm=await readFile(require.resolve('esbuild-wasm/esbuild.wasm'));
+ const wasm=await readFile(vendor('esbuild-wasm/esbuild.wasm'));
  signal.throwIfAborted();
  return new Promise((resolve,reject)=>{
-  const worker=new Worker(new URL('data:text/javascript,'+encodeURIComponent(REGISTRY_COMPILER_WORKER)),{workerData:{input,wasm,esbuild:pathToFileURL(require.resolve('esbuild-wasm/lib/browser.js')).href,tailwind:pathToFileURL(require.resolve('tailwindcss')).href},env:{},resourceLimits:{maxOldGenerationSizeMb:256,maxYoungGenerationSizeMb:32,stackSizeMb:4},execArgv:[]});
+  const worker=createLimitedWorker(workerUrl(),{workerData:{input,wasm,esbuild:pathToFileURL(vendor('esbuild-wasm/lib/browser.js')).href,tailwind:pathToFileURL(vendor('tailwindcss')).href},env:{},resourceLimits:{maxOldGenerationSizeMb:256,maxYoungGenerationSizeMb:32,stackSizeMb:4},execArgv:[],cpuMs:10_000});
   let done=false;let resourceTimer:ReturnType<typeof setInterval>|undefined;const finish=(error?:Error,result?:RegistryCompiled)=>{if(done)return;done=true;clearTimeout(timer);clearInterval(resourceTimer);signal.removeEventListener('abort',abort);void worker.terminate().finally(()=>error?reject(error):resolve(result!));};
   const abort=()=>finish(Error('Registry: compilación cancelada'));const timer=setTimeout(()=>finish(Error('Registry: compilación excedió 20 segundos')),20000);
   let checking=false;
-  if(typeof worker.getHeapStatistics!=='function'||typeof worker.cpuUsage!=='function'){finish(Error('Registry: el runtime necesita vigilancia de memoria y CPU de workers'));return;}
+  if(worker.hasProcessSupervisor){signal.addEventListener('abort',abort,{once:true});worker.once('error',(e:{code?:string})=>finish(Error(e?.code==='ERR_WORKER_OUT_OF_MEMORY'||e?.code==='ERR_JAV_WORKER_CPU_LIMIT'?'Registry: compilación excedió memoria o CPU':'Registry: compilador aislado falló')));worker.once('exit',()=>{if(!done)finish(Error('Registry: compilador interrumpido'));});worker.once('message',onMessage);if(signal.aborted)abort();return;}
+  const w8=worker as unknown as import('node:worker_threads').Worker;
+  if(typeof w8.getHeapStatistics!=='function'||typeof w8.cpuUsage!=='function'){finish(Error('Registry: el runtime necesita vigilancia de memoria y CPU de workers'));return;}
   // Antes de online, Node rechaza ambas mediciones con ERR_WORKER_NOT_RUNNING.
   worker.once('online', () => {
     if (done) return;
     const sample = () => {
       if (checking || done) return;
       checking = true;
-      void Promise.all([worker.getHeapStatistics(), worker.cpuUsage()])
+      void Promise.all([w8.getHeapStatistics(), w8.cpuUsage()])
         .then(([heap, cpu]) => {
           if (heap.used_heap_size + heap.external_memory > 512 * 1024 * 1024 || cpu.user + cpu.system > 10_000_000) {
             finish(Error('Registry: compilación excedió memoria o CPU'));
@@ -82,7 +89,8 @@ export async function compileRegistry(graph:RegistryGraph,entry:string,signal:Ab
     sample();
   });
   signal.addEventListener('abort',abort,{once:true});worker.once('error',()=>finish(Error('Registry: compilador aislado falló')));worker.once('exit',()=>{if(!done)finish(Error('Registry: compilador interrumpido'));});
-  worker.once('message',(value:RegistryCompiled&{ok:boolean;unsupported?:string[]})=>{if(value.ok&&typeof value.js==='string'&&value.js.length<=4194304&&typeof value.css==='string'&&value.css.length<=2097152)finish(undefined,{js:value.js,css:value.css,imports:value.imports});else finish(Error(value.unsupported?.length?'Registry: importaciones no compatibles: '+value.unsupported.join(', '):'Registry: compilación no compatible; CSS o sintaxis no admitidos'));});
+  worker.once('message',onMessage);
+  function onMessage(value:RegistryCompiled&{ok:boolean;unsupported?:string[]}){if(value.ok&&typeof value.js==='string'&&value.js.length<=4194304&&typeof value.css==='string'&&value.css.length<=2097152)finish(undefined,{js:value.js,css:value.css,imports:value.imports});else finish(Error(value.unsupported?.length?'Registry: importaciones no compatibles: '+value.unsupported.join(', '):'Registry: compilación no compatible; CSS o sintaxis no admitidos'));}
   if(signal.aborted)abort();
  });
 }

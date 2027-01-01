@@ -21,27 +21,25 @@
  * Archivo del hilo: `./snapshotWorker.ts` cuando este módulo corre desde el código fuente y
  * `./webSnapshotWorker.mjs` (junto a `server.mjs`) cuando está empaquetado; lo decide `import.meta.url`.
  */
-import { type ResourceLimits, Worker, type WorkerOptions } from "node:worker_threads";
+import type { ResourceLimits, Worker, WorkerOptions } from "node:worker_threads";
+import { createLimitedWorker } from "../runtime/limitedWorker.ts";
 import { SNAPSHOT_LIMITS, snapshotTreeChars, type SnapshotErrorCode, type SnapshotHelperPlan } from "../../core/web/snapshot/snapshotTypes.ts";
-import type { V2FallbackReason } from "./captureSource.ts";
-import { DECODER_ERROR_CODES, type DecoderReply, type SnapshotDecodeOptions, SNAPSHOT_WORKER_TAG } from "./snapshotWorker.ts";
+import {
+  DECODER_ERROR_CODES,
+  DECODER_MAX_LIFE_MS,
+  DECODER_START_MS,
+  DecoderError,
+  type DecoderFailure,
+  type DecoderPool,
+  type DecoderReply,
+  type SnapshotDecodeOptions,
+  type SnapshotDecoderJob,
+  SNAPSHOT_WORKER_TAG,
+} from "./decoderProtocol.ts";
 
-export type { SnapshotDecodeOptions } from "./snapshotWorker.ts";
-
-/** Motivos de reserva que puede dar el decodificador (subconjunto de `V2FallbackReason`). */
-export type DecoderFailure = Extract<V2FallbackReason, "workerUnavailable" | "workerTimeout" | "workerMemory" | "contract" | "tooBig" | "treeInvalid">;
-
-/** Único error del pool. `message` es texto fijo; `code` es el del hilo cuando lo hubo (para informes). */
-export class DecoderError extends Error {
-  readonly reason: DecoderFailure;
-  readonly code: SnapshotErrorCode | null;
-  constructor(reason: DecoderFailure, code: SnapshotErrorCode | null = null) {
-    super(`decodificador v2: ${reason}`);
-    this.name = "DecoderError";
-    this.reason = reason;
-    this.code = code;
-  }
-}
+// El error, los tipos y los plazos viven en el protocolo inerte (también los usa el pool del backend Bun).
+export { DECODER_MAX_LIFE_MS, DECODER_START_MS, DecoderError } from "./decoderProtocol.ts";
+export type { DecoderFailure, DecoderPool, SnapshotDecodeOptions, SnapshotDecoderJob } from "./decoderProtocol.ts";
 
 const REASON_OF_CODE: Readonly<Record<SnapshotErrorCode, DecoderFailure>> = Object.freeze({
   contract: "contract",
@@ -57,10 +55,6 @@ export const DECODER_RESOURCE_LIMITS: Readonly<ResourceLimits> = Object.freeze({
   stackSizeMb: SNAPSHOT_LIMITS.workerStackMb,
 });
 
-/** Tope para que el hilo arranque (`online`); en la práctica tarda decenas de ms. */
-export const DECODER_START_MS = 5000;
-/** Vida máxima de un hilo aunque nadie lo cierre (por encima del reloj de 45 s del importador). */
-export const DECODER_MAX_LIFE_MS = 60_000;
 /**
  * Lo más que `close()` espera a que el hilo haya parado de verdad (`terminate()` resuelto). Pasado el tope,
  * `close()` resuelve igual (el hilo ya no tiene escuchas ni trabajo que entregar) para no colgar la importación.
@@ -87,32 +81,6 @@ export interface DecoderPoolOptions {
    * `stdout`/`stderr`). Por defecto `new Worker(workerUrl, options)`.
    */
   spawn?: (options: WorkerOptions) => Worker;
-}
-
-/** Un trabajo de decodificación con su propio hilo, ya arrancando. */
-export interface SnapshotDecoderJob {
-  /** Resuelve `true` cuando el hilo está en marcha y `false` si no llegó a arrancar (nunca rechaza). */
-  readonly ready: Promise<boolean>;
-  /** ms desde `start()` hasta `online` (`null` mientras no haya arrancado). */
-  readonly startupMs: number | null;
-  /** Transfiere los bytes del snapshot y devuelve los objetivos del ayudante. */
-  plan(bytes: Uint8Array, opts: SnapshotDecodeOptions): Promise<SnapshotHelperPlan>;
-  /**
-   * Respuesta del ayudante → JSON del `WebTree v2` (≤ `SNAPSHOT_LIMITS.maxTreeChars`; ≤ 16 MiB solo si `plan` se pidió
-   * con `lane: true`, F3-T6). Termina el hilo.
-   */
-  tree(helperJson: string): Promise<string>;
-  /**
-   * Termina el hilo (idempotente). Lo pendiente rechaza con `workerUnavailable`. Resuelve cuando el hilo ha
-   * parado (`terminate()` resuelto), con un tope de `DECODER_EXIT_MS`.
-   */
-  close(): Promise<void>;
-  readonly closed: boolean;
-}
-
-export interface DecoderPool {
-  /** Arranca un hilo ya (precalentado, en paralelo con Chrome). `signal` lo termina al cancelar. */
-  start(signal?: AbortSignal): SnapshotDecoderJob;
 }
 
 const isPosInt = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v > 0 && v <= 0x7fffffff;
@@ -151,7 +119,7 @@ export function createDecoderPool(options: DecoderPoolOptions = {}): DecoderPool
   const maxLifeMs = options.maxLifeMs ?? DECODER_MAX_LIFE_MS;
   const resourceLimits = options.resourceLimits ?? DECODER_RESOURCE_LIMITS;
   const workerUrl = options.workerUrl ?? decoderWorkerUrl();
-  const spawn = options.spawn ?? ((o: WorkerOptions) => new Worker(workerUrl, o));
+  const spawn = options.spawn ?? ((o: WorkerOptions) => createLimitedWorker(workerUrl, { ...o, resourceLimits: o.resourceLimits ?? resourceLimits }) as unknown as Worker);
   // Empaquetado no hay cargador que heredar: el hilo no recibe banderas ajenas del servidor.
   const fromSource = /\.[cm]?ts$/.test(workerUrl.pathname);
 

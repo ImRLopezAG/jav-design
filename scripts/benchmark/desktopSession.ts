@@ -7,6 +7,8 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { DOCUMENT_FILE_ID_RE } from '../../src/core/model/documentName.ts';
 import { nativeSmokeArgs } from '../desktop-smoke-args.ts';
+import { selectPackage, type ExpectedBackend } from '../desktopPackage.ts';
+import { isDesktopChannel } from '../../desktop/channel.ts';
 import { assertSafePorts } from '../safePorts.ts';
 import { freePort, sleep, until, type Page, type Session, type SessionOptions, type SessionRuntime } from './harness.ts';
 
@@ -78,6 +80,17 @@ async function connectPage(url: string): Promise<{ page: Page; close: () => void
   return {page:{send,evaluate,errors,console:consoleLines},close};
 }
 
+/**
+ * Canal y backend que debe declarar el artefacto (`JAV_BENCH_CHANNEL`, `JAV_BENCH_BACKEND`). Sin ellos se acepta el
+ * del manifiesto, pero el servidor hijo se identifica siempre por el lanzador que fija el paquete.
+ */
+export function packageExpectation(env: NodeJS.ProcessEnv): { channel?: 'production'|'nightly'; backend?: ExpectedBackend } {
+  const channel=env.JAV_BENCH_CHANNEL, backend=env.JAV_BENCH_BACKEND;
+  if(channel!==undefined && !isDesktopChannel(channel))throw new Error('JAV_BENCH_CHANNEL debe ser production o nightly');
+  if(backend!==undefined && backend!=='node' && backend!=='bun' && backend!=='bun-embedded')throw new Error('JAV_BENCH_BACKEND debe ser node, bun o bun-embedded');
+  return {...(channel&&{channel}),...(backend&&{backend})};
+}
+
 export async function startDesktopSession(opts: SessionOptions, requestedExecutable: string): Promise<Session> {
   if(process.platform!=='darwin')throw new Error('JAV_BENCH_DESKTOP requiere un artefacto .app en macOS; no acredita otras plataformas.');
   if(!isAbsolute(requestedExecutable))throw new Error('JAV_BENCH_DESKTOP debe ser la ruta absoluta del ejecutable empaquetado.');
@@ -85,7 +98,9 @@ export async function startDesktopSession(opts: SessionOptions, requestedExecuta
   assert.ok(basename(dirname(executable))==='MacOS' && basename(contents)==='Contents' && appRoot.endsWith('.app'), 'Se requiere el ejecutable dentro de .app/Contents/MacOS');
   const resources=join(contents,'Resources'), editorDir=join(resources,'editor');
   if(opts.distDir && resolve(opts.distDir)!==editorDir)throw new Error('El benchmark nativo usa el editor incluido en la app; elimina --dist.');
-  for(const file of [join(resources,'app.asar'),join(editorDir,'index.html'),join(resources,'server/server.mjs')])await access(file);
+  for(const file of [join(resources,'app.asar'),join(editorDir,'index.html')])await access(file);
+  const selected=selectPackage({exe:executable,resources,appRoot},packageExpectation(process.env));
+  const serverExecutable=await realpath(selected.server.command);
   const binaryArchitectures=execFileSync('lipo',['-archs',executable],{encoding:'utf8'}).trim().split(/\s+/);
   assert.ok(binaryArchitectures.includes(process.arch==='arm64'?'arm64':'x86_64'),'El artefacto no contiene la arquitectura nativa de esta máquina.');
   const busy=processes().filter(row=>isArtifactProcess(row,appRoot));
@@ -140,8 +155,8 @@ export async function startDesktopSession(opts: SessionOptions, requestedExecuta
       const health=await fetch(`${origin}/api/health`,{signal:AbortSignal.timeout(1000)}).then(r=>r.json()) as {app?:string;instance?:string};
       return health.app==='Jav Design' && !!health.instance;
     },40000,100);
-    const server=captureOwned().find(row=>row.pid!==app!.pid && row.executable===executable);
-    assert.ok(server,'No se encontró el proceso servidor hijo del artefacto.');
+    const server=captureOwned().find(row=>row.pid!==app!.pid && row.executable===serverExecutable);
+    assert.ok(server,`No se encontró el proceso servidor hijo del artefacto (${selected.backend}).`);
     const listeners=execFileSync('lsof',['-nP','-a','-p',String(server.pid),`-iTCP:${port}`,'-sTCP:LISTEN','-Fp'],{encoding:'utf8'});
     assert.ok(listeners.split('\n').includes(`p${server.pid}`),'El puerto no pertenece al servidor empaquetado propio.');
     const debuggerListener=execFileSync('lsof',['-nP','-a','-p',String(app.pid),`-iTCP:${debugPort}`,'-sTCP:LISTEN','-Fp'],{encoding:'utf8'});

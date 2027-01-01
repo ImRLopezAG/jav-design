@@ -1,11 +1,11 @@
 import type { ChildProcess } from "node:child_process";
 import { createRequire } from "node:module";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { DesktopMcpRequestSchema, type McpConnectionState } from "../src/core/agents/mcpConnections.ts";
 import { privateDirOf } from "../src/server/assets/settings.ts";
-import { mcpDirectory, ownsMcpProfile, packagedMcpLaunch } from "../src/server/mcpInstance.ts";
+import { mcpDirectory, ownsMcpProfile, packagedMcpLaunchFor, previousMcpLaunches, type PackagedMcpRuntime } from "../src/server/mcpInstance.ts";
 import { createDesktopRegistration, registrationTools } from "./mcpRegistration.ts";
 import type { ChannelIdentity } from "./channel.ts";
 
@@ -17,12 +17,14 @@ export function attachMcpBridge(
   child: ChildProcess,
   repo: string | undefined,
   identity: Pick<ChannelIdentity, "channel" | "defaultPort" | "mcpServerName">,
+  runtime: PackagedMcpRuntime,
   confirm: Parameters<typeof createDesktopRegistration>[0]["confirm"],
 ) {
   const home = homedir();
   const env = process.env;
   const privateDir = mcpDirectory(privateDirOf(env), repo ? "source" : "desktop", env.JAV_PRIVATE_DIR);
   const command = repo ? registrationTools(home, env).executable("node") : process.execPath;
+  const serverDir = dirname(packagedMcpBundle(process.resourcesPath));
   const run = command && createDesktopRegistration({
     home, env, privateDir, name: identity.mcpServerName,
     async confirm(client, action) {
@@ -33,7 +35,9 @@ export function attachMcpBridge(
     launch: repo
       ? { command, args: ["--import", pathToFileURL(createRequire(join(repo, "package.json")).resolve("tsx")).href, join(repo, "src/server/mcp.ts")] }
       // La misma definición que verifica el servidor (`main.ts · registeredMcp`, con `JAV_MCP_BUNDLE`).
-      : packagedMcpLaunch(command, packagedMcpBundle(process.resourcesPath)),
+      : packagedMcpLaunchFor(runtime, command, serverDir),
+    // Al cambiar de runtime, la entrada del canal que registró el build anterior se reconoce como propia y se actualiza.
+    previous: repo ? [] : previousMcpLaunches(runtime, command, serverDir),
   });
   child.on("message", (message: unknown) => {
     const parsed = DesktopMcpRequestSchema.safeParse(message);

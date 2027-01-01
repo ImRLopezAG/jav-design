@@ -18,6 +18,15 @@ export function withActor<T>(kind: "human" | "agent", work: () => T): T {
 }
 
 /**
+ * Devuelve `callback` ligado al actor `kind` cada vez que se invoque. Los eventos de un proceso hijo (datos, líneas,
+ * cierre) no heredan el mismo contexto en todos los motores: Node usa el del `spawn` y Bun el de quien registró el
+ * oyente. Ligarlo al registrarlo fija el actor sin depender de esa diferencia.
+ */
+export function bindActor<A extends unknown[], R>(kind: "human" | "agent", callback: (...args: A) => R): (...args: A) => R {
+  return (...args) => origin.run(kind, () => callback(...args));
+}
+
+/**
  * Actor del commit que se está registrando ahora mismo. Lo firmado por Jav es `system` en cualquier contexto. Sin
  * contexto (RPC por HTTP: MCP, scripts, paneles del editor que usan HTTP) no hay origen comprobado: «Tú» es una
  * firma que cualquier cliente puede escribir y queda `unknown`; el resto es de un agente.

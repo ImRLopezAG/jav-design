@@ -10,7 +10,7 @@ import {
 } from "../../core/operations/revert.ts";
 import type { JavDocument } from "../../core/model/types.ts";
 import { readCapped } from "../storage/regularFile.ts";
-import { decodeCheckpoint } from "./checkpointRecovery.ts";
+import { assertBoundedRecord, decodeCheckpoint } from "./checkpointRecovery.ts";
 export interface TeamRecord {
   state: TeamState;
   checkpoint: RevertRecord;
@@ -51,7 +51,10 @@ const storedRecord = z.object({
 }).strict();
 
 function readRecord(body: string, file: string): TeamRecord {
-  const rec = storedRecord.parse(JSON.parse(body));
+  const raw: unknown = JSON.parse(body);
+  // Antes del esquema: ni las comparaciones posteriores ni volver a serializar dependen de la pila del motor.
+  assertBoundedRecord(raw);
+  const rec = storedRecord.parse(raw);
   const participants = rec.state.participants;
   if (rec.state.id + ".json" !== file ||
       new Set(participants.map(p => p.id)).size !== participants.length ||
@@ -123,6 +126,11 @@ export class TeamStorage {
   async save(record: TeamRecord): Promise<void> {
     const id = record.state.id;
     if (this.isIsolated(id)) throw new Error("El estado aislado requiere recuperación manual.");
+    try {
+      assertBoundedRecord(record);
+    } catch {
+      throw new Error("Estado de equipo inválido para guardar.");
+    }
     const body = encodeRecord(record);
     try {
       readRecord(body, id + ".json");

@@ -7,9 +7,12 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { blankDocument } from "../src/core/library/starter.ts";
 import { mcpProfile } from "../src/server/mcpInstance.ts";
 import { startSession, until } from "./benchmark/harness.ts";
+import { packageExpectation } from "./benchmark/desktopSession.ts";
+import { resourcesOfEditor, selectPackage } from "./desktopPackage.ts";
 
 assert.ok(process.env.JAV_BENCH_DESKTOP, "Define JAV_BENCH_DESKTOP con el ejecutable de prueba.");
-const out = resolve(".factory/four-fixes/shots");
+const outArg = process.argv.indexOf("--out");
+const out = resolve(outArg >= 0 ? process.argv[outArg + 1]! : ".factory/four-fixes/shots");
 await mkdir(out,{recursive:true});
 const session = await startSession({docs:{fixture:blankDocument("Prueba de escritorio")},width:1440,height:900});
 const p = session.page;
@@ -45,9 +48,13 @@ const saved = "document.querySelector('.jav-topbar [role=status]')?.textContent?
 try {
   assert.equal(session.runtime.kind,"electron");
   console.log(session.runtime.version);
+  // El MCP del propio paquete (Electron como Node o `jav-backend mcp`), nunca el Node del arnés con un bundle externo.
+  const resources = resourcesOfEditor(session.runtime.editorDir);
+  const pkg = selectPackage({exe:session.runtime.executable,resources,appRoot:resolve(resources,"../..")},packageExpectation(process.env));
+  console.log(`Paquete ${pkg.channel} · backend ${pkg.backend} · build ${pkg.manifest.buildId.slice(0,12)}`);
   await client.connect(new StdioClientTransport({
-    command:process.execPath, args:[join(session.runtime.editorDir,"../server/mcp.mjs")],
-    env:{HOME:join(session.docsDir,".."),JAV_MCP_PROFILE:mcpProfile(join(session.docsDir,"../private")),JAV_MCP_AUTOSTART:"0",JAV_PORT:String(session.port)},
+    command:pkg.mcp.command, args:pkg.mcp.args,
+    env:{...pkg.mcp.env,HOME:join(session.docsDir,".."),JAV_MCP_PROFILE:mcpProfile(join(session.docsDir,"../private")),JAV_MCP_AUTOSTART:"0",JAV_PORT:String(session.port)},
   }));
   await wait("!!document.querySelector('[data-jav-home]') && !!document.querySelector('[data-jav-capture-only]')");
   assert.equal(await p.evaluate("!!document.querySelector('[data-jav-world]')"), false);

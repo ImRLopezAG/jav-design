@@ -24,14 +24,17 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import WebSocket from "ws";
 import { blankDocument } from "../src/core/library/starter.ts";
 import { managedLaunch } from "../src/server/mcpInstance.ts";
+import { decodePng, encodePng } from "../src/server/cli/png.ts";
+import { DEFAULT_WORKER_FROM_BYTES } from "../src/server/storage/docSerializer.ts";
 import { unpackedDir } from "./desktop-config.ts";
 import { channelFromArgs, channelIdentity } from "../desktop/channel.ts";
 import { nativeSmokeArgs } from "./desktop-smoke-args.ts";
-import { manifestChannel, readBuildManifest } from "./desktopBuild.ts";
+import { expectationFromArgs, selectPackage } from "./desktopPackage.ts";
 import { readChannelPort } from "../src/server/web/channelPorts.ts";
 import { waitForDesktop } from "./desktopRebuild.ts";
 import { STARTUP_MESSAGES, startupStatus, type DesktopStartup } from "../desktop/startup.ts";
 import { assertSafePorts } from "./safePorts.ts";
+import { FIXTURE_INTER_FILE } from "./web-capture/fixtureServer.ts";
 
 const ROOT = resolve(import.meta.dirname, "..");
 const argv = process.argv.slice(2);
@@ -126,9 +129,9 @@ const targets = async (cdpPort: number) => (await (await fetch(`http://127.0.0.1
 // ── Entorno aislado ──────────────────────────────────────────────────
 
 const { exe, resources } = appPaths();
-assert.ok(existsSync(exe), `no existe ${exe}: ejecuta antes scripts/package-desktop.ts`);
-const buildIdentity = readBuildManifest(join(resources, "build-identity.json"));
-assert.equal(manifestChannel(buildIdentity), channel, `el paquete es del canal ${manifestChannel(buildIdentity)}, no de ${channel}`);
+// `--backend node|bun|bun-embedded`: el manifiesto debe declararlo; con `bun-embedded`, sin bundles externos.
+const selected = selectPackage({ exe, resources, appRoot: os === "mac" ? resolve(exe, "..", "..", "..") : resolve(exe, "..") }, { ...expectationFromArgs(argv), channel });
+const buildIdentity = selected.manifest;
 const tmp = await mkdtemp(join(tmpdir(), "jav-desktop-native-"));
 const dirs = Object.fromEntries(
   ["docs", "userData", "private", "fonts", "skills", "models", "downloads", "exports", "inbox", "agent", "channels"].map((d) => [d, join(tmp, d)]),
@@ -137,8 +140,15 @@ for (const d of Object.values(dirs)) await mkdir(d, { recursive: true });
 // Carpeta privada como la real (`channelPorts.ts` exige 0700): si no, la app no publica su puerto.
 await chmod(dirs.channels, 0o700);
 // Snapshots incrustan sus fuentes: la caché temporal empieza vacía y el servidor pide a Google Fonts solo lo que use el
-// documento (Inter). `--offline-fonts` lo impide (el snapshot fallará sin la fuente en caché).
+// documento (Inter). `--offline-fonts` usa la fuente local fijada del fixture, sin descargar nada.
 const fontsOffline = argv.includes("--offline-fonts");
+if (fontsOffline) {
+  const file = "a".repeat(32) + ".woff2";
+  await mkdir(join(dirs.fonts, "css"));
+  await mkdir(join(dirs.fonts, "files"));
+  await writeFile(join(dirs.fonts, "files", file), await readFile(FIXTURE_INTER_FILE));
+  await writeFile(join(dirs.fonts, "css", "inter.css"), `@font-face { font-family: "Inter"; font-weight: 100 900; font-style: normal; src: url(/api/fonts/google/files/${file}) format("woff2"); }`);
+}
 const port = await freePort();
 const cdpPort = await freePort();
 assertSafePorts({ server: port, cdp: cdpPort });
@@ -167,7 +177,10 @@ const second = join(dirs.inbox, "Segundo.JAV");
 await writeFile(first, JSON.stringify(blankDocument("Primero")));
 await writeFile(second, JSON.stringify(blankDocument("Segundo")));
 
-const report: Record<string, unknown> = { platform: platform(), arch: arch(), exe, nativeArtifact: true };
+const report: Record<string, unknown> = {
+  platform: platform(), arch: arch(), exe, nativeArtifact: true,
+  package: { channel: selected.channel, backend: selected.backend, buildId: buildIdentity.buildId, commit: buildIdentity.commit, runtime: buildIdentity.runtime ?? null },
+};
 const children: ChildProcess[] = [];
 let output = "";
 let cleanStart = false;
@@ -315,6 +328,9 @@ try {
           { id: "smoke-lucide", type: "icon", icon: "star", width: 24, height: 24 },
           { id: "smoke-material", type: "icon", icon: "home", iconSet: "material", width: 24, height: 24 },
           { id: "smoke-phosphor", type: "icon", icon: "house", iconSet: "phosphor", width: 24, height: 24 },
+          // Imagen propia: la entrega la traslada como recurso del manifiesto (`handoff assets`).
+          { id: "smoke-image", type: "image", width: 16, height: 16,
+            src: `data:image/png;base64,${Buffer.from(encodePng({ width: 4, height: 4, data: new Uint8Array(64).fill(200) })).toString("base64")}` },
         ] } },
     ],
   });
@@ -327,12 +343,13 @@ try {
   assert.match(html.html, /<svg/);
   report.exportEditor = { png: `${png.width}x${png.height}`, htmlBytes: html.html.length };
 
-  // MCP empaquetado (el que reciben Claude/Codex): el propio ejecutable como Node.
+  // MCP empaquetado: el mismo lanzador fijado en el build que reciben Claude/Codex.
+  const mcpLaunch = selected.mcp;
   const mcp = new Client({ name: "smoke", version: "1" });
   const transport = new StdioClientTransport({
-    command: exe,
-    args: [join(resources, "server", "mcp.mjs")],
-    env: { ...(env as Record<string, string>), ELECTRON_RUN_AS_NODE: "1" },
+    command: mcpLaunch.command,
+    args: mcpLaunch.args,
+    env: { ...(env as Record<string, string>), ...mcpLaunch.env },
     stderr: "pipe",
   });
   await mcp.connect(transport);
@@ -351,7 +368,8 @@ try {
   report.exportMcp = { tools: tools.tools.length, files: written };
 
   // El perfil real del paquete debe apuntar a esta instancia, incluso fuera del puerto predeterminado.
-  const mcpLaunch = { command: exe, args: [join(resources, "server", "mcp.mjs")], env: {ELECTRON_RUN_AS_NODE:"1"} };
+  let managedContextId = "";
+  let managedAssets: unknown = [];
   const managed = managedLaunch({privateDir:dirs.private,launch:mcpLaunch},"codex");
   const reader = new Client({name:"smoke-managed",version:"1"});
   await reader.connect(new StdioClientTransport({...managed,stderr:"pipe"}));
@@ -365,10 +383,148 @@ try {
     assert.equal(payload.capture.status,"ready");
     assert.ok(content.some(c=>c.type==="image"));
     assert.match(payload.code.code,/Hola escritorio/);
+    managedContextId=payload.contextId;
+    managedAssets=payload.assets;
     report.managedMcp={catalog,frame:payload.frameId,revision:payload.revision,capture:payload.capture.status};
   } finally { await reader.close(); }
-  const help=execFileSync(exe,[join(resources,"server","handoff.mjs"),"--help"],{env:{...env,...mcpLaunch.env},encoding:"utf8"});
-  assert.ok(JSON.parse(help).help.some((line:string)=>line.includes("handoff adapt")));
+  // Entrega con el lanzador del paquete (`jav-backend handoff` o Electron como Node con `handoff.mjs`), contra un
+  // repositorio de prueba temporal: referencia e inventario reales por la ruta autenticada. Nunca registra recibos
+  // de aceptación: aceptar sigue siendo de la persona en el editor; sí registra una comparación aislada.
+  const repo = join(tmp, "handoff-repo");
+  await mkdir(join(repo, "src"), { recursive: true });
+  await writeFile(join(repo, "src", "Card.tsx"), 'export function Card({ title }: { title: string }) { return <section>{title}</section>; }\n');
+  const handoffEnv = { ...env, ...selected.handoff.env };
+  delete handoffEnv.JAV_ALLOWED_TOOLS;
+  const handoff = (...args: string[]) => JSON.parse(execFileSync(selected.handoff.command, [...selected.handoff.args, ...args],
+    { cwd: repo, env: handoffEnv, encoding: "utf8", timeout: 60_000 }));
+  assert.ok(handoff("--help").help.some((line: string) => line.includes("handoff adapt")));
+  // `reference` y `assets` (destino nuevo) piden consentimiento a la persona en el editor (`handoff:consent`); no hay
+  // opción de la utilidad que lo evite. La prueba responde como la persona en el diálogo real de la ventana aislada y
+  // exige saber si debía aparecer: una petición inesperada se deniega y falla.
+  const contextId = managedContextId;
+  assert.match(contextId, /^[0-9a-f-]{36}$/, "el MCP administrado devolvió el contexto");
+  const consentCalls: { action: string; dialog: boolean; answer: string; exit: number | null }[] = [];
+  const handoffConsent = async (answer: "allow" | "deny" | "none", args: string[], input?: string) => {
+    const child = spawn(selected.handoff.command, [...selected.handoff.args, ...args], { cwd: repo, env: handoffEnv, stdio: ["pipe", "pipe", "pipe"] });
+    let out = "", err = "", dialog = false;
+    child.stdout.on("data", (d) => (out += String(d)));
+    child.stderr.on("data", (d) => (err += String(d)));
+    child.stdin.end(input ?? "");
+    // La utilidad es un proceso propio: también la cierra la limpieza final, y cualquier fallo aquí la termina.
+    children.push(child);
+    const exited = new Promise<number | null>((ok) => child.once("close", (code) => ok(code)));
+    let code: number | null | undefined;
+    void exited.then((c) => (code = c));
+    try {
+      const deadline = Date.now() + 60_000;
+      while (code === undefined) {
+        if (Date.now() > deadline) throw new Error(`handoff ${args[0]}: sin respuesta`);
+        const seen = await cdp.eval<{ text: string } | null>(`(() => { const b = document.querySelector("[data-handoff-allow]"); return b ? { text: (b.closest("[role=dialog]") ?? b.parentElement?.parentElement)?.textContent ?? "" } : null; })()`).catch(() => null);
+        if (seen && !dialog) {
+          dialog = true;
+          // El diálogo muestra «<strong>{nombre}</strong> ({frameId})»: aquí «Smoke (smoke-frame)».
+          assert.ok(seen.text.includes("Smoke (smoke-frame)"), `el diálogo nombra el frame: ${seen.text.slice(0, 200)}`);
+          const click = answer === "allow" ? "[data-handoff-allow]" : "[data-handoff-deny]";
+          await cdp.eval(`(() => { document.querySelector(${JSON.stringify(click)}).click(); return true; })()`);
+        }
+        await sleep(100);
+      }
+    } finally {
+      if (code === undefined) {
+        child.kill("SIGTERM");
+        const forced = setTimeout(() => child.kill("SIGKILL"), 5_000);
+        await exited;
+        clearTimeout(forced);
+      }
+    }
+    consentCalls.push({ action: args[0]!, dialog, answer, exit: code ?? null });
+    assert.equal(dialog, answer !== "none", `handoff ${args[0]}: diálogo de consentimiento ${dialog ? "inesperado" : "ausente"}`);
+    return { code, out, err };
+  };
+  // Control negativo: si la persona cancela, no hay referencia.
+  const denied = await handoffConsent("deny", ["reference", contextId, "320"]);
+  assert.notEqual(denied.code, 0, "cancelar el diálogo impide la referencia");
+  assert.match(denied.out + denied.err, /no autorizó/);
+  const granted = await handoffConsent("allow", ["reference", contextId, "320"]);
+  assert.equal(granted.code, 0, `reference: ${granted.err.slice(0, 300)}`);
+  const reference = JSON.parse(granted.out);
+  assert.equal(reference.reference?.contextId, contextId, "la referencia es del contexto pedido");
+  const adapted = handoff("adapt", contextId, "src/Card.tsx");
+  assert.ok(adapted.inventory && adapted.adapted, "adapt devuelve inventario y contexto adaptado");
+  // Recursos: el manifiesto del contexto por stdin, materializado en una carpeta nueva del repositorio temporal.
+  assert.ok(Array.isArray(managedAssets) && managedAssets.length > 0, "el contexto declara la imagen como recurso");
+  const assetList = managedAssets as { name: string; sha256: string; bytes: number }[];
+  const assetRun = await handoffConsent("allow", ["assets", contextId, "jav-assets", "--export"], JSON.stringify(assetList));
+  assert.equal(assetRun.code, 0, `assets: ${assetRun.err.slice(0, 300)}`);
+  const materialized = JSON.parse(assetRun.out);
+  const onDisk = (await readdir(join(repo, "jav-assets"))).sort();
+  assert.deepEqual(onDisk, assetList.map((a) => a.name).sort(), "cada recurso del manifiesto llega a disco");
+  for (const a of assetList) assert.equal((await readFile(join(repo, "jav-assets", a.name))).length, a.bytes, `${a.name}: tamaño`);
+  // Ruta de comparación y recibo empaquetada (no acredita equivalencia con el render de un repositorio): la «captura
+  // del proyecto» es el PNG del editor del paquete a la escala de la referencia, con sus dimensiones reales medidas.
+  // Solo la referencia de esta misma ejecución y la ruta autenticada registran el recibo; aceptarlo sigue siendo humano.
+  const ref = reference.reference as { width: number; height: number; scale: number; viewportWidth: number; warnings: string[] } & Record<string, unknown>;
+  assert.equal(ref.viewportWidth, 320);
+  assert.deepEqual(ref.warnings, [], "referencia sin avisos");
+  const shotAtScale = await rpc<{ data: string; width: number; height: number }>("exportImage", { id: "smoke-frame", format: "png", scale: ref.scale });
+  const actualPng = Buffer.from(shotAtScale.data, "base64");
+  const measuredImage = decodePng(actualPng);
+  assert.deepEqual([measuredImage.width, measuredImage.height], [Math.round(ref.width * ref.scale), Math.round(ref.height * ref.scale)],
+    "la captura tiene el tamaño de la referencia a su escala");
+  await writeFile(join(repo, "actual.png"), actualPng);
+  const { warnings: _w, ...refFields } = ref;
+  // Medidas: identidad y regiones de la referencia (mismo frame); ancho y alto, los medidos en la imagen; build, el
+  // del paquete que la produjo.
+  await writeFile(join(repo, "medidas.json"), JSON.stringify({ ...refFields,
+    width: measuredImage.width / ref.scale, height: measuredImage.height / ref.scale,
+    crop: "element", resourcesReady: true, overflow: false, clipped: false,
+    buildId: buildIdentity.buildId, buildIdAfter: buildIdentity.buildId }));
+  // La referencia ya está autorizada para este contexto: compare no vuelve a preguntar.
+  const compareRun = await handoffConsent("none", ["compare", contextId, "320", "actual.png", "medidas.json", "jav-compare"]);
+  assert.equal(compareRun.code, 0, `compare: ${compareRun.err.slice(0, 300)}`);
+  const compared = JSON.parse(compareRun.out);
+  // Comparable: mismo contexto, revisión, escala y tamaño. El veredicto de píxeles (dos renderizadores) se registra.
+  assert.ok(compared.status === "match" || compared.status === "different", `veredicto no comparable: ${compared.status} · ${compared.reason}`);
+  assert.equal(compared.receipt?.status, "recorded", `el recibo debe registrarse: ${JSON.stringify(compared.receipt)}`);
+  assert.ok((await readdir(join(repo, "jav-compare"))).length > 0, "compare escribe su informe en la carpeta nueva");
+  report.handoff = { launcher: selected.backend, reference: { width: 320 }, adapt: { matches: adapted.inventory.matches?.length ?? 0 },
+    assets: { files: onDisk.length, reported: Object.keys(materialized).length }, consent: consentCalls, compare: { scope: "packaged-compare-receipt-path", status: compared.status, score: compared.score ?? null, receipt: compared.receipt.status } };
+
+  // Código (generador y sesión React) por el MCP del paquete. Acredita el resultado, no en qué proceso corrió.
+  const runner = new Client({ name: "smoke-code", version: "1" });
+  await runner.connect(new StdioClientTransport({ command: mcpLaunch.command, args: mcpLaunch.args, env: { ...(env as Record<string, string>), ...mcpLaunch.env }, stderr: "pipe" }));
+  try {
+    await rpc("batch", { agent: "Tú", ops: [{ op: "insert", node: { id: "smoke-code", type: "frame", name: "Código", x: 400, y: 0, width: 400, height: 240,
+      code: { kind: "generator", source: "export default ({count=3})=>Array.from({length:count},(_,i)=>({type:'rect',name:'Barra '+i,x:i*80,y:20,width:60,height:50,fill:'#7c3aed'}))" } } }] });
+    const generated = await runner.callTool({ name: "jav_run_code", arguments: { docId: activeId, id: "smoke-code" } });
+    assert.ok(!generated.isError, JSON.stringify(generated.content).slice(0, 300));
+    await rpc("batch", { agent: "Tú", ops: [{ op: "update", id: "smoke-code", props: { code: { kind: "react",
+      source: "export default function C(){return <button style={{width:'100vw',height:'100vh',background:'#112233',color:'white'}}>Hola</button>}" } } }] });
+    const preview = await runner.callTool({ name: "jav_run_code", arguments: { docId: activeId, id: "smoke-code", keepAlive: true } });
+    const blocks = preview.content as { type: string; text?: string }[];
+    assert.ok(!preview.isError && blocks.some((b) => b.type === "image"), "la sesión React compila y devuelve imagen");
+    const { sessionId } = JSON.parse(blocks.find((b) => b.type === "text")!.text!) as { sessionId: string };
+    const stopped = await runner.callTool({ name: "jav_code_session", arguments: { docId: activeId, id: "smoke-code", sessionId, action: "stop" } });
+    assert.ok(!stopped.isError, "la sesión se detiene");
+    report.code = { generator: true, reactSession: true };
+  } finally { await runner.close(); }
+
+  // Guardado grande: un documento por encima del umbral del serializador se guarda y se vuelve a leer entero. No se
+  // observa qué hilo lo serializó.
+  const filler = "x".repeat(1800);
+  const big = Math.ceil((DEFAULT_WORKER_FROM_BYTES * 1.25) / filler.length);
+  await rpc("batch", { agent: "Tú", ops: [{ op: "insert", node: { id: "smoke-big", type: "frame", name: "Grande", x: 0, y: 400, width: 400, height: 400,
+    children: Array.from({ length: big }, (_, k) => ({ id: `smoke-big-${k}`, type: "text", text: `${k} ${filler}`, fontSize: 8, color: "#111111" })) } }] });
+  const bigFile = await until("guardado del documento grande", async () => {
+    for (const f of (await readdir(dirs.docs)).filter((n) => n.endsWith(".jav"))) {
+      const text = await readFile(join(dirs.docs, f), "utf8");
+      if (text.includes(`smoke-big-${big - 1}`)) return { f, bytes: Buffer.byteLength(text) };
+    }
+    return null;
+  });
+  assert.ok(bigFile.bytes >= DEFAULT_WORKER_FROM_BYTES, `el guardado supera el umbral del serializador (${bigFile.bytes} B)`);
+  JSON.parse(await readFile(join(dirs.docs, bigFile.f), "utf8"));
+  report.largeSave = { scope: "large-save-path (hilo no observado)", bytes: bigFile.bytes, threshold: DEFAULT_WORKER_FROM_BYTES, nodes: big };
 
   // 5 · Snapshot: crear (WS del editor), abrir en su ventana (target=_blank) y descargar.
   const created = await cdp.eval<{ ok?: boolean; info?: { url: string; downloadUrl: string; fileName: string }; error?: string }>(

@@ -18,12 +18,14 @@ import { createCodeRuntime } from "./code/runtime.ts";
 import { captureTokenMessage, shellPathMessage } from "./desktopIpc.ts";
 import { createQuitFlush } from "./quitIpc.ts";
 import { createDesktopDocumentChannel } from "./documentFileIpc.ts";
+import { createNativeFileOpener } from "./nativeFileReader.ts";
+import { seedDocuments } from "./documentSeed.ts";
 // Raíz de composición del servidor de Jav Design: crea los servicios, los conecta y arranca HTTP + WebSocket.
 import { MAX_WS_MESSAGE_BYTES, NATIVE_RENDERER_QUERY, nativeRendererId } from "../core/editorProtocol.ts";
 import { randomInt } from "node:crypto";
 import { createServer } from "node:http";
 import { homedir } from "node:os";
-import { isAbsolute, join } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocketServer } from "ws";
 import { CAPABILITIES } from "../core/agents/settings.ts";
@@ -63,7 +65,7 @@ import { createAccessPolicy } from "./http/access.ts";
 import { createModelStore, defaultModelsDir } from "./http/models.ts";
 import { createHttpHandler } from "./http/router.ts";
 import { createMcpRegistration } from "./mcpRegistration.ts";
-import { mcpDirectory, packagedMcpLaunch } from "./mcpInstance.ts";
+import { isPackagedMcpRuntime, mcpDirectory, packagedMcpLaunch, packagedMcpLaunchFor } from "./mcpInstance.ts";
 import { webMcpLaunch } from "./mcpWeb.ts";
 import { createHomeSummaryRpc } from "./api/homeSummary.ts";
 import { HomeIndex } from "./storage/homeIndex.ts";
@@ -73,6 +75,10 @@ import { DocStore, COMMITTED_EVENT, type CommittedEvent } from "./storage/docume
 import { LibraryIndex } from "./storage/libraries.ts";
 import { GoogleFontCache } from "./storage/fontCache.ts";
 import { createDecoderPool } from "./web/decoderPool.ts";
+import { createReadStream, createWriteStream } from "node:fs";
+import { createTransportDecoderPool } from "./runtime/decoderTransport.ts";
+import { decoderCapabilityMessage, decoderCapabilityRequestIpc } from "./runtime/decoderWire.ts";
+import { IS_BUN } from "./runtime/limitedWorker.ts";
 import { createWebImporter, extractorModeOf } from "./web/importer.ts";
 import { createNetPolicy, selfAddresses } from "./web/netPolicy.ts";
 import { lookup as dnsLookup } from "node:dns/promises";
@@ -118,7 +124,12 @@ delete process.env.JAV_CAPTURE_HISTORY_DIR;
 // Sprint 7 · sesión IDE: la extensión fija una carpeta privada y duradera por documento para el historial (fuera de
 // su carpeta temporal) y el `.jav` de la sesión es una copia del archivo del usuario. Sin `JAV_IDE_DOC`, nada cambia.
 const IDE_HISTORY = process.env.JAV_IDE_DOC && isAbsolute(process.env.JAV_IDE_HISTORY_DIR ?? "") ? process.env.JAV_IDE_HISTORY_DIR : undefined;
-const store = new DocStore(process.env.JAV_DOCS_DIR ?? join(ROOT, "documents"), IDE_HISTORY ? { historyParent: IDE_HISTORY, hostCopy: true, trace: (line) => console.log(line) } : {});
+// Nightly con Bun: la primera siembra de documentos la pide Electron con `JAV_SEED_FROM` y ocurre antes de abrir DocStore.
+const seedFrom = process.env.JAV_SEED_FROM;
+delete process.env.JAV_SEED_FROM;
+if (seedFrom && process.env.JAV_DOCS_DIR) await seedDocuments(process.env.JAV_DOCS_DIR, seedFrom);
+const DOCS_DIR = process.env.JAV_DOCS_DIR ?? join(ROOT, "documents");
+const store = new DocStore(DOCS_DIR, IDE_HISTORY ? { historyParent: IDE_HISTORY, hostCopy: true, trace: (line) => console.log(line) } : {});
 await store.init();
 // Imágenes del chat en `documents/.attachments` (0700). Las usan el RPC (`attachment:` → canvas) y los agentes.
 const attachments = new AttachmentStore(store.dir);
@@ -142,9 +153,15 @@ const checkpoints = createCheckpointRecorder({
 });
 
 const packagedMcp = import.meta.url.endsWith("/server.mjs") && process.env.JAV_MCP_BUNDLE;
+// Runtime del MCP fijado por `scripts/build-desktop.ts` (define de esbuild); fuera del paquete no existe y es Node.
+declare const JAV_MCP_RUNTIME: string | undefined;
+const packagedRuntime = typeof JAV_MCP_RUNTIME === "string" && isPackagedMcpRuntime(JAV_MCP_RUNTIME) ? JAV_MCP_RUNTIME : "node";
 const registeredMcp = packagedMcp
-    ? // Dentro de Electron: el propio ejecutable hace de Node.
-      packagedMcpLaunch(process.execPath, packagedMcp)
+    ? packagedRuntime === "bun"
+      // Ejecutable de Bun compilado junto a `server.mjs`; la ruta sale del propio paquete, no del entorno.
+      ? packagedMcpLaunchFor("bun", process.execPath, dirname(fileURLToPath(import.meta.url)))
+      // Dentro de Electron: el propio ejecutable hace de Node.
+      : packagedMcpLaunch(process.execPath, packagedMcp)
     : { command: process.execPath, args: ["--import", import.meta.resolve("tsx"), fileURLToPath(new URL("./mcp.ts", import.meta.url))] };
 // Solo los turnos locales usan el artefacto. El registro externo conserva la identidad de su lanzador.
 const prepareMcp = process.argv.includes("--prepare-mcp");
@@ -292,7 +309,13 @@ const webPolicy = createNetPolicy({ javPorts: webPorts, allowPrivate: process.en
 // desplegar nada. El pool arranca un hilo de decodificación por importación (D4), nunca uno compartido.
 // Spec 066 · F2-T9 (cambio no aditivo declarado): un solo pool para el importador y la captura en vivo; sigue
 // arrancando un hilo por trabajo (el pool no comparte hilos entre trabajos).
-const decoderPool = createDecoderPool();
+// Bun no aplica `resourceLimits` de V8: con Bun el decodificador vive en el anfitrión de Electron, al otro lado de
+// las tuberías heredadas 4 (entrada) y 5 (salida), que solo se abren cuando el padre entrega la capacidad por IPC.
+// Bun suelto (sin escritorio) arranca igual, pero rechaza importar y capturar webs con snapshot. Node: hilo local.
+const decoderTransport = IS_BUN
+  ? createTransportDecoderPool(() => process.send ? { input: createReadStream("", { fd: 4 }), output: createWriteStream("", { fd: 5 }) } : null)
+  : null;
+const decoderPool = decoderTransport ?? createDecoderPool();
 const webImporter = createWebImporter({
   policy: webPolicy,
   chromePath: process.env.CHROME_PATH,
@@ -606,6 +629,7 @@ async function shutdown(reason: string) {
     // Sesión IDE: traza de apagado (la extensión la conserva en su registro; sin rutas ni contenido).
     if (ide) console.log(`[jav] apagado (${reason})`);
     ide?.dispose();
+    decoderTransport?.dispose();
     server.close();
     await mcpRegistration.dispose().catch(() => console.warn("[jav] No se pudo cerrar la conexión MCP."));
     await homeIndex.close();
@@ -645,6 +669,13 @@ async function shutdown(reason: string) {
 }
 for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => void shutdown(signal));
 let shellPathReceived = false;
+// Fase B: los `.jav` que entrega el sistema los lee el servidor; la ruta solo llega del padre por IPC.
+const nativeOpener = createNativeFileOpener({
+  ipc: process,
+  importDocument: (content, name) => baseRpc.importDocument({ content, name }) as Promise<{ id: string; dropped: string[] }>,
+  docsDir: DOCS_DIR,
+  openDocument: (id) => baseRpc.openDocument({ id }) as Promise<{ active: string }>,
+});
 if (process.send) {
   const checkQuit = createQuitFlush(async () => stopping ? "busy" : store.flushForQuit(), reply => {
     if (process.connected) process.send?.(reply, () => {});
@@ -653,6 +684,7 @@ if (process.send) {
     void checkQuit(message);
     mcpRegistration.receive(message);
     desktopDocuments.receive(message);
+    nativeOpener.receive(message);
     if (message && typeof message === "object" && "type" in message && message.type === "jav:shutdown") void shutdown("jav:shutdown");
     // Escritorio (fase 5): el PATH de la shell de login llega después de arrancar; solo lo usan los agentes.
     // Una sola vez: después ya pudo lanzarse un agente con este PATH y no se cambia por debajo.
@@ -662,9 +694,13 @@ if (process.send) {
       process.env.PATH = path;
     }
     // Spec 066 · F4-T4: token del puente de captura (uno por intento). Solo vive en el puente; nunca en `process.env`.
+    const capability = decoderCapabilityMessage(message);
+    if (capability !== null) decoderTransport?.authenticate(capability);
     const token = captureTokenMessage(message);
     if (token !== null) desktopBridge?.setToken(token);
   });
+  // Ya escuchamos el IPC: ahora se pide la capacidad del decodificador (Electron solo la envía en respuesta).
+  if (decoderTransport) process.send?.(decoderCapabilityRequestIpc(), () => {});
   process.on("disconnect", () => {
     desktopDocuments.disconnect();
     void shutdown("disconnect");

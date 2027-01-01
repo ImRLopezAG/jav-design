@@ -17,7 +17,7 @@ import { type CdpParams, CdpClosedError, createRawCdp, type RawCdpClient } from 
 import { type ChromeProcess, CHROME_MISSING_MESSAGE, type LaunchOptions, findChrome, launchChrome } from "./chrome.ts";
 import { createNavigationReadiness, decodeReadinessSample, READINESS_SAMPLE } from "./navigationReadiness.ts";
 import { eagerExpression, extractExpression, probeExpression, type SelectorProbe } from "./extract.ts";
-import { createDecoderPool, type DecoderPool, type SnapshotDecoderJob } from "./decoderPool.ts";
+import { createDecoderPool, DecoderError, type DecoderPool, type SnapshotDecoderJob } from "./decoderPool.ts";
 import { extractV2, fallbackReasonOf, V2_AUTO_MAX_ELEMENTS, type V2Stage } from "./extractV2.ts";
 import { type FetchBlockReason, createFetchBudget, createFetcher } from "./fetcher.ts";
 import { type FaceSource, FONT_CAPTURE_LIMITS, resolveFonts } from "./fonts.ts";
@@ -118,6 +118,8 @@ const HTML_TYPES = new Set(["text/html", "application/xhtml+xml"]);
 const err = (code: WebImportCode, message: string) => new WebImportError(code, message);
 const crashed = () => err("crashed", "el navegador se cerró inesperadamente");
 const tooComplex = () => err("tooComplex", "la página es demasiado compleja para importarla");
+/** Backend Bun sin anfitrión del decodificador verificado, o su canal se perdió: nunca se decodifica sin límites de V8. */
+const decoderUnavailable = () => err("crashed", "la decodificación segura de la página no está disponible");
 
 /** Motivo de fallo del documento principal (o de su cadena de redirecciones). */
 function documentError(reason: FetchBlockReason, url: string, redirects: number): WebImportError | null {
@@ -262,6 +264,8 @@ export function createWebImporter(options: WebImporterOptions): WebImporter {
     }
     const chromePath = locate();
     if (!chromePath) throw err("chromeMissing", CHROME_MISSING_MESSAGE);
+    // Antes de lanzar Chrome: sin decodificador acotado no se acepta el trabajo.
+    if (pool?.available?.() === false) throw decoderUnavailable();
 
     const device = deviceOf(req);
     const lane = (req as WebLaneCaptureRequest).lane === true;
@@ -535,6 +539,11 @@ export function createWebImporter(options: WebImporterOptions): WebImporter {
             report.elements = out.elements;
             report.snapshotBytes = out.snapshotBytes;
           } catch (e) {
+            if (e instanceof DecoderError && e.fatal) {
+              // Memoria, reloj o canal del anfitrión: la importación termina aquí, sin v1 ni reintento (solo el código).
+              log(`[importar web] extractor v2 → fallo del decodificador acotado: ${e.reason}`);
+              throw e.reason === "workerUnavailable" ? decoderUnavailable() : tooComplex();
+            }
             reason = fallbackReasonOf(e);
             if (reason === null) throw e;
           }

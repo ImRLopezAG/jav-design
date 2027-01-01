@@ -12,6 +12,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { assertSafePorts } from './safePorts.ts';
 import { nativeSmokeArgs } from './desktop-smoke-args.ts';
+import { expectationFromArgs, packagePaths, selectPackage } from './desktopPackage.ts';
 import { LiveBrowser, until } from './sprint16/liveBrowser.ts';
 import type { JavDocument, JavNode } from '../src/core/model/types.ts';
 import type { RegistryPreviewView, RegistrySubscriptionView } from '../src/core/registries/protocol.ts';
@@ -20,9 +21,12 @@ const root = resolve(import.meta.dirname, '..');
 const option = (name: string) => { const i = process.argv.indexOf('--' + name); return i < 0 ? undefined : process.argv[i + 1]; };
 assert.equal(process.platform, 'darwin', 'Esta aceptación requiere macOS nativo.');
 assert.equal(process.arch, 'arm64', 'Esta aceptación corresponde a macOS arm64.');
-const appPath = resolve(option('app') ?? join(root, 'release/mac-arm64/Jav Design.app'));
-const executable = join(appPath, 'Contents/MacOS/Jav Design'), resources = join(appPath, 'Contents/Resources');
-for (const file of [executable, join(resources, 'app.asar'), join(resources, 'server/server.mjs'), join(resources, 'server/mcp.mjs'), join(resources, 'editor/index.html'), join(resources, 'server/node_modules/esbuild-wasm/esbuild.wasm'), join(resources, 'server/node_modules/esbuild-wasm/lib/browser.js'), join(resources, 'server/node_modules/tailwindcss/dist/lib.js')]) assert.ok(existsSync(file), `Falta artefacto: ${file}`);
+// `--app`, `--channel` y `--backend node|bun|bun-embedded`: el manifiesto del paquete fija lanzadores y servidor.
+const expected = expectationFromArgs(process.argv.slice(2));
+const pkg = selectPackage(packagePaths(root, expected.channel ?? 'production', option('app'), 'mac', 'arm64'), expected);
+const executable = pkg.exe, resources = pkg.resources;
+const serverEntry = pkg.backend === "node" ? pkg.server.args[0]! : pkg.server.command;
+for (const file of [executable, join(resources, 'app.asar'), join(resources, 'editor/index.html'), join(resources, 'server/node_modules/esbuild-wasm/esbuild.wasm'), join(resources, 'server/node_modules/esbuild-wasm/lib/browser.js'), join(resources, 'server/node_modules/tailwindcss/dist/lib.js')]) assert.ok(existsSync(file), `Falta artefacto: ${file}`);
 const port = Number(option('port') ?? 5014), debugPort = port + 1000;
 assertSafePorts({ server: port, electron: debugPort });
 const base = `http://127.0.0.1:${port}`, registryUrl = option('registry') ?? 'https://ui.shadcn.com/r/styles/new-york-v4/badge.json';
@@ -40,7 +44,7 @@ function processes(): NativeProcessRow[] {
     const m = /^\s*(\d+)\s+(\d+)\s+(\w+\s+\w+\s+\d+\s+[\d:]+\s+\d{4})\s+(.+)$/.exec(line); return m ? [{ pid: Number(m[1]), parent: Number(m[2]), started: m[3]!, command: m[4]! }] : [];
   });
 }
-const artifactProcesses = () => processes().filter(p => p.pid !== process.pid && p.command.includes(appPath + '/Contents/'));
+const artifactProcesses = () => processes().filter(p => p.pid !== process.pid && p.command.includes(pkg.appRoot + '/Contents/'));
 const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 async function assertFree(value: number) { const server = createServer(); server.listen(value, '127.0.0.1'); await once(server, 'listening'); await new Promise<void>((done, reject) => server.close(error => error ? reject(error) : done())); }
 let app: ChildProcess | undefined, browser: LiveBrowser | undefined, client: Client | undefined, transport: StdioClientTransport | undefined;
@@ -51,7 +55,7 @@ const checks: { name: string; passed: true; detail?: unknown }[] = [];
 let cleanStart = false;
 const check = (name: string, condition: unknown, detail?: unknown) => { assert.ok(condition, name); checks.push({ name, passed: true, ...(detail !== undefined ? { detail } : {}) }); };
 const hashFile = (path: string) => createHash('sha256').update(readFileSync(path)).digest('hex');
-const report: Record<string, unknown> = { provider: 'live public HTTPS registry', registryUrl, platform: process.platform, arch: process.arch, executable, packagedArtifact: true, serverSha256: hashFile(join(resources, 'server/server.mjs')), editorSha256: hashFile(join(resources, 'editor/index.html')), modelsExecuted: [], checks };
+const report: Record<string, unknown> = { provider: 'live public HTTPS registry', registryUrl, platform: process.platform, arch: process.arch, executable, packagedArtifact: true, package: { channel: pkg.channel, backend: pkg.backend, buildId: pkg.manifest.buildId, runtime: pkg.manifest.runtime ?? null }, serverSha256: hashFile(serverEntry), editorSha256: hashFile(join(resources, 'editor/index.html')), modelsExecuted: [], checks };
 async function rpc<T>(method: string, params: Record<string, unknown> = {}): Promise<T> {
   const response = await fetch(base + '/api/rpc', { method: 'POST', headers: { 'content-type': 'application/json', 'x-jav-client': 's15-native' }, body: JSON.stringify({ method, params }), signal: AbortSignal.timeout(30_000) });
   const body = await response.json() as { ok: boolean; result: T; error?: string }; assert.ok(body.ok, `${method}: ${body.error}`); return body.result;
@@ -63,7 +67,7 @@ async function launch() {
   await until(async () => (await rpc<{ editorConnected: boolean }>('health')).editorConnected, 20_000, 'renderer Electron');
   browser = await LiveBrowser.connect(debugPort);
   const health = await rpc<{ instance: string; active: string }>('health'); assert.ok(health.instance);
-  const server = artifactProcesses().find(p => p.parent === app!.pid && p.command.includes(join(resources, 'server/server.mjs')));
+  const server = artifactProcesses().find(p => p.parent === app!.pid && p.command.includes(serverEntry));
   check('Servidor pertenece al ejecutable y recursos empaquetados', server); remember(server!.pid);
   const html = await (await fetch(base)).text(); check('HTML servido coincide con editor distribuido', createHash('sha256').update(html).digest('hex') === report.editorSha256);
   const ua = await browser.evaluate<string>('navigator.userAgent'); check('Renderer es Electron nativo', /Electron\//.test(ua), ua);
@@ -82,7 +86,7 @@ async function stop() {
 }
 async function connectMcp() {
   client = new Client({ name: 'sprint15-native-acceptance', version: '1' });
-  transport = new StdioClientTransport({ command: executable, args: [join(resources, 'server/mcp.mjs')], cwd: temp, env: { ...env, ELECTRON_RUN_AS_NODE: '1', JAV_MCP_AUTOSTART: '0', JAV_AGENT_NAME: 'Sprint15 Native Acceptance' }, stderr: 'pipe' });
+  transport = new StdioClientTransport({ command: pkg.mcp.command, args: pkg.mcp.args, cwd: temp, env: { ...env, ...pkg.mcp.env, JAV_MCP_AUTOSTART: '0', JAV_AGENT_NAME: 'Sprint15 Native Acceptance' }, stderr: 'pipe' });
   transport.stderr?.on('data', data => appendFileSync(join(out, 'mcp.log'), String(data))); await client.connect(transport); if (transport.pid) remember(transport.pid);
 }
 async function tool<T>(name: string, args: Record<string, unknown> = {}): Promise<T> {

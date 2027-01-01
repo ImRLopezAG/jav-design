@@ -39,6 +39,40 @@ export interface DesktopBuildManifest {
   node: string;
   electron: string;
   hashes: { main: string; server: string; editor: string };
+  /**
+   * Runtimes fijados al compilar; los builds anteriores no lo traen y son Node en todo. Fase A: solo el MCP de Nightly
+   * en Bun (`jav-mcp`). Fase B: servidor, MCP y entrega comparten runtime; con Bun, un único `backendBinary`
+   * (`server/jav-backend`) con modos y `mcpArgs` = `["mcp"]`. `mcpBinary` es el ejecutable o bundle que registra el MCP.
+   */
+  runtime?: DesktopRuntime;
+}
+
+export interface DesktopRuntime {
+  server: "node" | "bun";
+  mcp: "node" | "bun";
+  handoff?: "node" | "bun";
+  bun: string | null;
+  /** Fase B: ruta relativa a Resources del ejecutable de Bun con modos; `null` con Node. */
+  backendBinary?: string | null;
+  mcpBinary: string;
+  /** Argumentos del lanzador registrado (sin la ruta del bundle de Node). */
+  mcpArgs?: string[];
+  /**
+   * Builds con el backend embebido (Bun): servidor, MCP, entrega y hilos corrientes van dentro de `backendBinary`
+   * compilados con bytecode, sin sus `.mjs`. Ausente en builds anteriores y con Node.
+   */
+  embedded?: { bytecode: true; modes: string[] };
+  /** Excepción de decodificación hostil en el Node de Electron (rutas relativas a Resources). Solo con `embedded`. */
+  decoder?: { runtime: "electron-node"; host: string; worker: string };
+}
+
+/** Bloque `runtime` de la identidad para el runtime del backend fijado. */
+export function runtimeManifest(runtime: "node" | "bun", bun: string | null, backendBinary: string): DesktopRuntime {
+  return runtime === "bun"
+    ? { server: "bun", mcp: "bun", handoff: "bun", bun, backendBinary: `server/${backendBinary}`, mcpBinary: `server/${backendBinary}`, mcpArgs: ["mcp"],
+        embedded: { bytecode: true, modes: ["server", "mcp", "handoff", "worker-host"] },
+        decoder: { runtime: "electron-node", host: "server/decoderHost.cjs", worker: "server/webSnapshotWorker.mjs" } }
+    : { server: "node", mcp: "node", handoff: "node", bun: null, backendBinary: null, mcpBinary: "server/mcp.mjs", mcpArgs: [] };
 }
 
 export function readBuildManifest(file: string): DesktopBuildManifest {
@@ -53,3 +87,31 @@ export function readBuildManifest(file: string): DesktopBuildManifest {
 
 /** Canal de una identidad de build (`production` si es anterior a los canales). */
 export const manifestChannel = (manifest: DesktopBuildManifest): DesktopChannel => manifest.channel ?? "production";
+
+/** Bun fijado para compilar el MCP de Nightly. Otra versión detiene el build: nunca se usa «la que haya». */
+export const PINNED_BUN = "1.5.0";
+
+/**
+ * Runtime del backend empaquetado (servidor, MCP y entrega), decidido al compilar. Producción es siempre Node
+ * (Electron como Node). Nightly usa el ejecutable de Bun salvo la reserva explícita `--backend-runtime node`. El
+ * entorno nunca lo elige. `--mcp-runtime` (fase A) se rechaza: no hay runtimes mezclados.
+ */
+export function backendRuntimeFromArgs(args: readonly string[], channel: DesktopChannel): "node" | "bun" {
+  if (args.includes("--mcp-runtime")) throw new Error("--mcp-runtime ya no existe: usa --backend-runtime node|bun");
+  const i = args.indexOf("--backend-runtime");
+  if (i >= 0 && args.indexOf("--backend-runtime", i + 1) >= 0) throw new Error("Opción repetida: --backend-runtime");
+  const raw = i < 0 ? undefined : args[i + 1];
+  if (i >= 0 && raw !== "node" && raw !== "bun") throw new Error("--backend-runtime debe ser node o bun");
+  const value = raw as "node" | "bun" | undefined;
+  if (channel === "production") {
+    if (value === "bun") throw new Error("Producción mantiene el backend con Node: --backend-runtime bun solo vale para Nightly");
+    return "node";
+  }
+  return value ?? "bun";
+}
+
+/** Quita `--backend-runtime <valor>` de una lista de argumentos. */
+export function withoutBackendRuntime(args: readonly string[]): string[] {
+  const i = args.indexOf("--backend-runtime");
+  return i < 0 ? [...args] : [...args.slice(0, i), ...args.slice(i + 2)];
+}

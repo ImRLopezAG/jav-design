@@ -9,14 +9,17 @@
  * perfil privado y MCP de cada uno son distintos para que las dos apps convivan sin tocarse.
  */
 import { spawn, execFile, type ChildProcess, type StdioOptions } from "node:child_process";
-import { randomUUID } from "node:crypto";
-import { closeSync, constants, fstatSync, openSync, readSync, writeFileSync, renameSync, watch as watchFile } from "node:fs";
-import { copyFile, lstat, mkdir, readFile, readdir } from "node:fs/promises";
+import { randomBytes, randomUUID } from "node:crypto";
+import { Readable, Writable } from "node:stream";
+import { closeSync, fstatSync, openSync, readSync, writeFileSync, renameSync, watch as watchFile } from "node:fs";
+import { lstat, readFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { homedir } from "node:os";
-import { basename, dirname, extname, isAbsolute, join } from "node:path";
+import { basename, dirname, isAbsolute, join } from "node:path";
 import { lookup as dnsLookup } from "node:dns/promises";
-import { app, BrowserWindow, dialog, Menu, protocol, session, shell, type WebContents, WebContentsView } from "electron";
+import { app, BrowserWindow, dialog, Menu, protocol, session, shell, utilityProcess, type WebContents, WebContentsView } from "electron";
+import { createDecoderBridge, type DecoderBridge } from "./decoderBridge.ts";
+import { decoderCapabilityIpc, isDecoderCapabilityRequest } from "../src/server/runtime/decoderWire.ts";
 import { killProcessTree } from "../src/server/agents/process.ts";
 import { exportTarget, writeGenerated } from "../src/server/storage/exports.ts";
 import { privateDirOf } from "../src/server/assets/settings.ts";
@@ -29,11 +32,14 @@ import { allowAudienceWindow, audienceWindowOptions, createAudienceRegistry } fr
 import { bridgeUrl, type CaptureBridge, captureSchemes, captureTokenIpc, childServerEnv, createCaptureBridge, wsConnect } from "./captureBridge.ts";
 import { clearCaptureData, createCaptureView } from "./captureView.ts";
 import { checkFolder } from "./localFolder.ts";
-import { localDocumentId, readJavFile } from "./files.ts";
+import { createNativeOpenClient } from "./nativeOpen.ts";
+import { readJavFile } from "../src/server/nativeFileReader.ts";
+import { seedDocuments } from "../src/server/documentSeed.ts";
 import { NATIVE_EDIT_SCOPE } from "./editScope.ts";
 import { NATIVE_RENDERER_QUERY } from "../src/core/editorProtocol.ts";
 import { MCP_CLIENT_NAMES } from "../src/core/agents/mcpConnections.ts";
 import { attachMcpBridge, packagedMcpBundle } from "./mcpBridge.ts";
+import { isPackagedMcpRuntime, packagedServerLaunch } from "../src/server/mcpInstance.ts";
 import { aboutVersion, nightlyTitle, protectedFolders, CHANNEL_PORTS, channelIdentity, channelPaths, isDesktopChannel } from "./channel.ts";
 import { attachDocumentFileBridge } from "./documentFileBridge.ts";
 import { createQuitGuard, watchShutdown } from "./quitGuard.ts";
@@ -59,6 +65,9 @@ declare const JAV_CHANNEL: string;
 /** Commit y fecha del build, para «Acerca de» de Nightly. */
 declare const JAV_BUILD_COMMIT: string;
 declare const JAV_BUILT_AT: string;
+/** Runtime del backend empaquetado fijado al compilar (`build-desktop.ts --backend-runtime`); nunca se lee del entorno. */
+declare const JAV_MCP_RUNTIME: string;
+const backendRuntime = isPackagedMcpRuntime(JAV_MCP_RUNTIME) ? JAV_MCP_RUNTIME : "node";
 
 const identity = channelIdentity(isDesktopChannel(JAV_CHANNEL) ? JAV_CHANNEL : "production");
 
@@ -85,6 +94,8 @@ const rendererId = randomUUID();
 /** Reutilizar un servidor ya abierto (npm start) solo en desarrollo: en la app un proceso local podría suplantarlo. */
 const allowReuse = dev && process.env.JAV_REUSE !== "0";
 let server: ChildProcess | null = null;
+/** Lectura de `.jav` del sistema en el servidor (IPC privado); `null` si se reutiliza un servidor ajeno (desarrollo). */
+let openNative: ((path: string, importCopy?: boolean) => Promise<{ id: string; dropped: string[] }>) | null = null;
 let win: BrowserWindow | null = null;
 let quitting = false;
 let serverReady = false;
@@ -136,21 +147,14 @@ async function loadShellPath() {
   process.env.PATH = mergeSearchPath(platform, path, process.env.PATH ?? "", homedir());
 }
 
-/** Primera vez en la app empaquetada: trae los documentos de la versión de desarrollo, si existen. */
-async function seedDocuments() {
-  await mkdir(docsDir, { recursive: true });
-  if (dev || process.env.JAV_DOCS_DIR || (await readdir(docsDir)).some((f) => f.endsWith(".jav"))) return;
-  if (!JAV_SEED_DIR) return;
-  for (const f of await readdir(JAV_SEED_DIR).catch(() => [])) {
-    const from = join(JAV_SEED_DIR, f);
-    // Solo archivos normales (sin seguir enlaces) y sin pisar nada.
-    if (!f.endsWith(".jav") || !(await lstat(from)).isFile()) continue;
-    try {
-      await copyFile(from, join(docsDir, f), constants.COPYFILE_EXCL);
-    } catch {
-      // Ya existe: se respeta el del usuario.
-    }
-  }
+/**
+ * Primera vez en la app empaquetada: trae los documentos de la versión de desarrollo, si existen. Con el backend de
+ * Bun (Nightly) la copia la hace el servidor antes de abrir sus documentos (`seedFrom`); aquí solo producción/Node.
+ */
+const seedFrom = !dev && !process.env.JAV_DOCS_DIR && JAV_SEED_DIR ? JAV_SEED_DIR : undefined;
+async function seedInShell() {
+  if (backendRuntime === "bun" || !seedFrom) return;
+  await seedDocuments(docsDir, seedFrom);
 }
 
 // ── Servidor ─────────────────────────────────────────────────────────
@@ -199,6 +203,7 @@ async function startServer() {
   if (state !== "none") port = await freePort();
 
   const resources = process.resourcesPath;
+  const launch = packagedServerLaunch(backendRuntime, process.execPath, join(resources, "server"));
   // Spec 066 · F4-T5: el token del puente de captura va por IPC (`captureBridge`), nunca por el entorno del hijo.
   const env = childServerEnv(process.env, {
     JAV_PORT: String(port),
@@ -212,7 +217,10 @@ async function startServer() {
     JAV_CAPTURE_HISTORY_DIR: join(app.getPath("userData"), "browser-history"),
     JAV_DOCS_DIR: docsDir,
     JAV_DIST_DIR: dev ? join(repo, "dist") : join(resources, "editor"),
-    ...(dev ? {} : { JAV_MCP_BUNDLE: packagedMcpBundle(resources), ELECTRON_RUN_AS_NODE: "1" }),
+    // Fase B: con Bun el servidor es `jav-backend server` y no recibe ELECTRON_RUN_AS_NODE (lo añade solo el lanzador de Node).
+    ...(dev ? {} : { JAV_MCP_BUNDLE: packagedMcpBundle(resources), ...launch.env }),
+    // Indicador de arranque: solo con Bun, empaquetado y sin JAV_DOCS_DIR explícito el backend siembra los documentos.
+    ...(backendRuntime === "bun" && seedFrom ? { JAV_SEED_FROM: seedFrom } : {}),
     // Fase 5 · caché de compilación de V8 para `server.mjs` (≈ 50 ms menos al arrancar). Node la lee al iniciar; el
     // servidor la quita de su entorno para que no la hereden agentes, Chrome ni plugins.
   });
@@ -227,17 +235,22 @@ async function startServer() {
   // Spec 066 · F4-T5: ahora siempre (también en desarrollo y en macOS/Linux sin empaquetar), además, para entregar el
   // token del puente de la vista de captura (D13). Sin canal no hay puente: el servidor solo lo crea con `process.send`.
   // Desarrollo: la salida sigue llegando a la terminal y además se guarda una copia acotada para el diagnóstico.
-  const stdio: StdioOptions = dev ? ["inherit", "pipe", "pipe", "ipc"] : ["ignore", log!, log!, "ipc"];
+  // Backend Bun empaquetado: dos tuberías más (fd 4 Electron → Bun, fd 5 Bun → Electron) solo para el decodificador
+  // de snapshots acotado (`decoderBridge.ts`). El IPC de control sigue en el fd 3.
+  const decoderPipes = !dev && backendRuntime === "bun";
+  const stdio: StdioOptions = dev ? ["inherit", "pipe", "pipe", "ipc"] : ["ignore", log!, log!, "ipc", ...(decoderPipes ? ["pipe", "pipe"] as const : [])];
   const group = { detached: platform !== "win32", windowsHide: true };
   try {
     server = dev
       ? spawn("node", ["--import", "tsx", join(repo, "src/server/main.ts")], { cwd: repo, env, stdio, ...group })
-      : spawn(process.execPath, [join(resources, "server", "server.mjs")], { env, stdio, ...group });
+      : spawn(launch.command, launch.args, { env, stdio, ...group });
   } finally {
     // spawn duplicates the descriptor; the parent must release its copy.
     if (log !== undefined) closeSync(log);
   }
   const child = server;
+  openNative = createNativeOpenClient(child);
+  if (decoderPipes) attachDecoderBridge(child, resources);
   if (dev) {
     let buffered = "";
     const keep = (chunk: Buffer, out: NodeJS.WriteStream) => {
@@ -255,6 +268,8 @@ async function startServer() {
   child.on("error", (err) => { failure = err; });
   child.on("exit", (code, signal) => {
     exit = { code, signal };
+    decoderBridge?.dispose();
+    decoderBridge = null;
     failure = new Error(serverReady
       ? `el servidor terminó ${signal ? `por la señal ${signal}` : `con código ${code}`}`
       : serverStartFailure({ productName: identity.productName, port, timeoutMs: SERVER_START_TIMEOUT_MS, exit, portState: "none", logHint }));
@@ -273,6 +288,37 @@ async function startServer() {
   }
   if (failure) throw failure;
   throw new Error(serverStartFailure({ productName: identity.productName, port, timeoutMs: SERVER_START_TIMEOUT_MS, exit, portState, logHint }));
+}
+
+/** Puente del decodificador acotado del servidor actual (solo backend Bun empaquetado). */
+let decoderBridge: DecoderBridge | null = null;
+
+/**
+ * Capacidad aleatoria por arranque, entregada solo por el IPC de control de este hijo cuando la pide; el anfitrión es siempre la
+ * entrada fija del paquete, en un `utilityProcess` nuevo por trabajo, sin entorno ni argumentos.
+ */
+function attachDecoderBridge(child: ChildProcess, resources: string) {
+  // El tipo de `stdio` solo describe hasta el fd 4; con el array de `spawn` de arriba hay también un fd 5.
+  const pipes: readonly unknown[] = child.stdio;
+  const input = pipes[5], output = pipes[4];
+  if (!(input instanceof Readable) || !(output instanceof Writable)) return;
+  const capability = randomBytes(32).toString("base64url");
+  const hostPath = join(resources, "server", "decoderHost.cjs");
+  decoderBridge?.dispose();
+  decoderBridge = createDecoderBridge({
+    input,
+    output,
+    capability,
+    fork: () => utilityProcess.fork(hostPath, [], { serviceName: "Jav Design decoder", stdio: "ignore", env: {} }),
+  });
+  // Solo en respuesta a la petición del servidor (que ya escucha) y una vez por hijo.
+  let sent = false;
+  child.on("message", (message: unknown) => {
+    if (sent || !isDecoderCapabilityRequest(message) || server !== child || !child.connected) return;
+    sent = true;
+    child.send(decoderCapabilityIpc(capability), () => {});
+    decoderBridge?.capabilitySent();
+  });
 }
 
 /**
@@ -622,20 +668,12 @@ async function openFiles(paths: string[], importCopy = false) {
   const requestedAt = Date.now();
   for (const path of paths) {
     try {
-      // Reabrir por identidad conserva la página, el historial y las ediciones que aún están en cola.
-      const localId = !importCopy && server ? await localDocumentId(path, docsDir) : null;
-      if (localId) {
-        const { active } = await rpc<{ active: string }>("openDocument", { id: localId });
-        if (active !== localId) throw new Error("El documento activo cambió durante la apertura.");
-        await revealEditorDocument(active, requestedAt);
-        continue;
-      }
-      // Antes de leer: archivo normal (no enlace ni dispositivo), extensión .jav y tamaño razonable (desktop/files.ts).
-      const content = await readJavFile(path);
-      const { id, dropped } = await rpc<{ id: string; dropped: string[] }>("importDocument", {
-        content,
-        name: basename(path, extname(path)),
-      });
+      // El servidor lee (archivo normal, extensión .jav, ≤ 20 MB; `src/server/nativeFileReader.ts`) e importa; un archivo de
+      // su propia carpeta de documentos lo reabre por identidad (conserva página, historial y ediciones en cola).
+      // Desarrollo con un servidor reutilizado (npm start) no tiene canal IPC: lee aquí con el mismo lector y lo importa por RPC.
+      if (!openNative && !dev) throw new Error("el servidor no está conectado");
+      const { id, dropped } = openNative ? await openNative(path, importCopy)
+        : await rpc<{ id: string; dropped: string[] }>("importDocument", { content: await readJavFile(path), name: basename(path).replace(/\.jav$/i, "") });
       await revealEditorDocument(id, requestedAt);
       if (dropped.length) {
         void dialog.showMessageBox({
@@ -850,12 +888,12 @@ if (!app.requestSingleInstanceLock({ ...secondInstanceData(process.argv, process
     try {
       // Fase 5: la shell de login (cientos de ms, hasta 4 s) y el arranque del servidor van en paralelo.
       const shellPath = loadShellPath().catch(() => {});
-      await seedDocuments();
+      await seedInShell();
       if (quitting) return;
       await startServer();
       await shellPath;
       sendShellPath();
-      if (server && platform === "darwin") attachMcpBridge(server, dev ? repo : undefined, identity, async (client, action) => {
+      if (server && platform === "darwin") attachMcpBridge(server, dev ? repo : undefined, identity, backendRuntime, async (client, action) => {
         const parent = win;
         if (!parent || parent.isDestroyed() || !parent.isFocused() || quitting) return false;
         const name = MCP_CLIENT_NAMES[client];
@@ -923,6 +961,8 @@ if (!app.requestSingleInstanceLock({ ...secondInstanceData(process.argv, process
     shutdown(child) {
       quitting = true;
       captureBridge?.stop();
+      decoderBridge?.dispose(); // mata un anfitrión del decodificador en curso; la importación falla sin escribir
+
       peerPorts.stop();
       try { removeChannelPort(channelsDir, identity.channel, instanceId); } catch { /* sin descriptor */ }
       if (!child?.pid) return; // Arranque sin hijo o servidor reutilizado: el cierre original continúa.

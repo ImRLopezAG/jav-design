@@ -24,7 +24,45 @@ export function encodeCheckpoint(rec: RevertRecord): unknown {
   return { ...rec, nodes: [...rec.nodes], variables: [...rec.variables], themes: [...rec.themes], pages: [...rec.pages], comments: [...rec.comments], ...(rec.orders ? { orders: [...rec.orders] } : {}) };
 }
 
+/**
+ * Profundidad máxima de un registro privado de recuperación. Las capas guardadas son cabeceras sin hijos: sus
+ * propiedades válidas no pasan de unos pocos niveles y 128 deja margen amplio.
+ */
+export const MAX_RECOVERY_DEPTH = 128;
+// Tope de visitas derivado del mayor archivo privado (32 MiB, al menos dos bytes por valor JSON): nunca rechaza un
+// registro que quepa en disco y acota también un grafo en memoria con referencias compartidas.
+const MAX_RECOVERY_VISITS = 16 * 1024 * 1024 + 1;
+
+/** Valores hijos de un objeto, una lista o un mapa, de uno en uno: nunca copia la colección entera. */
+function* childrenOf(item: object): Generator<unknown> {
+  if (item instanceof Map) for (const [key, value] of item) { yield key; yield value; }
+  else if (item instanceof Set || Array.isArray(item)) yield* item;
+  else for (const key in item) if (Object.hasOwn(item, key)) yield (item as Record<string, unknown>)[key];
+}
+
+/**
+ * Recorre sin recursión objetos, listas y entradas de mapas antes de comparar o serializar nada. La pila tiene como
+ * mucho un cursor por nivel y cada valor visitado (también los primitivos) cuenta para el tope, así un registro
+ * demasiado profundo, ancho o con ciclos en memoria se rechaza igual en cualquier motor, sin depender de su pila.
+ */
+export function assertBoundedRecord(value: unknown): void {
+  const fail = () => { throw new Error("Registro de recuperación demasiado profundo o grande"); };
+  let visits = 1;
+  if (value === null || typeof value !== "object") return;
+  const cursors: Iterator<unknown>[] = [childrenOf(value)];
+  while (cursors.length) {
+    const next = cursors[cursors.length - 1]!.next();
+    if (next.done) { cursors.pop(); continue; }
+    if (++visits > MAX_RECOVERY_VISITS) fail();
+    const child = next.value;
+    if (child === null || typeof child !== "object") continue;
+    if (cursors.length >= MAX_RECOVERY_DEPTH) fail();
+    cursors.push(childrenOf(child));
+  }
+}
+
 export function decodeCheckpoint(raw: unknown): RevertRecord {
+  assertBoundedRecord(raw);
   const data = recordSchema.parse(raw);
   const size = data.nodes.length + data.variables.length + data.themes.length + data.pages.length + data.comments.length;
   if (size > MAX_REVERT_UNITS) throw new Error("Punto de control demasiado grande");
