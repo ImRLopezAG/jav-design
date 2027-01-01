@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useSyncExternalStore } from 'react';
 import { useStore } from 'zustand';
 import { useEditor } from './store.ts';
 
@@ -68,6 +68,44 @@ export function nodeRenderStore(id: string | undefined) {
     set.add(listener); connect();
     return () => { set.delete(listener); if (!set.size) nodes.delete(id); disconnect(); };
   } };
+}
+type Patch = RenderState['patches'][string] | undefined;
+/** Lo que pinta un NodeView: su patch, si edita su texto y el patch de su máscara (spec 023). */
+export type NodeViewState = Readonly<{ patch: Patch; editing: boolean; maskPatch: Patch }>;
+/**
+ * Una sola suscripción por nodo en lugar de tres: el mismo listener se registra bajo su id y, si tiene, bajo el de
+ * su máscara, así que sigue despertando solo por ids. La instantánea se reutiliza mientras sus tres campos sean
+ * idénticos, como exige useSyncExternalStore.
+ */
+export function nodeViewStore(id: string, maskId: string | undefined) {
+  let last: NodeViewState | undefined;
+  const read = (state: NodeRenderState): NodeViewState => {
+    const patch = state.patches[id], editing = state.editingText === id, maskPatch = maskId === undefined ? undefined : state.patches[maskId];
+    if (last && last.patch === patch && last.editing === editing && last.maskPatch === maskPatch) return last;
+    return last = { patch, editing, maskPatch };
+  };
+  const own = nodeRenderStore(id), mask = maskId === undefined || maskId === id ? undefined : nodeRenderStore(maskId);
+  return {
+    getSnapshot: () => read(useEditor.getState()),
+    getServerSnapshot: () => read(useEditor.getInitialState()),
+    subscribe(listener: () => void) {
+      // Si el patch propio y el de la máscara cambian en el mismo dispatch, los dos ids despiertan este oyente:
+      // solo avisa cuando cambia la instantánea, así React recibe una única llamada por dispatch.
+      let seen = read(useEditor.getState()), active = true;
+      const wake = () => {
+        if (!active) return;
+        const next = read(useEditor.getState());
+        if (next === seen) return;
+        seen = next; listener();
+      };
+      const offOwn = own.subscribe(wake), offMask = mask?.subscribe(wake);
+      return () => { active = false; offOwn(); offMask?.(); };
+    },
+  };
+}
+export function useNodeViewState(id: string, maskId: string | undefined): NodeViewState {
+  const store = useMemo(() => nodeViewStore(id, maskId), [id, maskId]);
+  return useSyncExternalStore(store.subscribe, store.getSnapshot, store.getServerSnapshot);
 }
 export function useRenderState<T>(selector: (state: RenderState) => T): T { return useStore(renderStore, selector); }
 export function useRenderDocumentState<T>(selector: (state: DocumentRenderState) => T): T { return useStore(renderDocumentStore, selector); }

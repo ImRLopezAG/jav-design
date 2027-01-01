@@ -107,3 +107,103 @@ test('10 000 nodos: un patch notifica uno; cambiar texto notifica anterior y sig
     assert.equal(documentNotifications, 1);
   } finally { releases.forEach(off => off()); useEditor.setState(saved, true); }
 });
+
+test('nodeViewStore: una suscripción por nodo, instantánea estable y despertar solo por su id o su máscara', async () => {
+  const { nodeViewStore } = await import('../../../src/editor/state/renderStore.ts');
+  const saved = useEditor.getState();
+  useEditor.setState({ patches: {}, editingText: null });
+  const store = nodeViewStore('g', 'm');
+  let calls = 0;
+  const off = store.subscribe(() => { calls++; });
+  try {
+    const first = store.getSnapshot();
+    assert.deepEqual(first, { patch: undefined, editing: false, maskPatch: undefined });
+    assert.equal(store.getSnapshot(), first, 'sin cambios devuelve el mismo objeto');
+    useEditor.setState({ patches: { otro: { x: 1 } } });
+    assert.equal(calls, 0, 'un patch ajeno no despierta');
+    assert.equal(store.getSnapshot(), first);
+    const mask = { x: 2 };
+    useEditor.setState({ patches: { m: mask } });
+    assert.equal(calls, 1, 'el patch de la máscara despierta');
+    assert.equal(store.getSnapshot().maskPatch, mask);
+    useEditor.setState({ editingText: 'g' });
+    assert.equal(calls, 2);
+    assert.equal(store.getSnapshot().editing, true);
+    const own = { y: 3 };
+    useEditor.setState({ patches: { m: mask, g: own } });
+    assert.equal(calls, 3);
+    const snap = store.getSnapshot();
+    assert.equal(snap.patch, own);
+    assert.equal(store.getSnapshot(), snap);
+    useEditor.setState({ patches: {}, editingText: null });
+    assert.deepEqual(store.getSnapshot(), { patch: undefined, editing: false, maskPatch: undefined });
+  } finally {
+    off();
+    useEditor.setState(saved, true);
+  }
+  assert.doesNotThrow(() => nodeViewStore('g', undefined).subscribe(() => {})());
+});
+
+test('nodeViewStore: own y máscara en el mismo dispatch avisan una vez; retirar, reconectar, cambiar máscara y reutilizar ids', async () => {
+  const { nodeViewStore } = await import('../../../src/editor/state/renderStore.ts');
+  const saved = useEditor.getState();
+  useEditor.setState({ patches: {}, editingText: null });
+  const offs: (() => void)[] = [];
+  try {
+    const store = nodeViewStore('g', 'm');
+    let calls = 0;
+    const off = store.subscribe(() => { calls++; });
+    offs.push(off);
+    useEditor.setState({ patches: { g: { x: 1 }, m: { x: 2 } } });
+    assert.equal(calls, 1, 'un único aviso con los dos ids cambiados');
+    useEditor.setState({ patches: { g: { x: 1 }, m: { x: 2 } }, editingText: 'g' });
+    assert.equal(calls, 2, 'patches nuevos y edición en un dispatch: un aviso');
+
+    const same = nodeViewStore('n', 'n');
+    let sameCalls = 0;
+    offs.push(same.subscribe(() => { sameCalls++; }));
+    useEditor.setState({ patches: { n: { x: 1 } } });
+    assert.equal(sameCalls, 1, 'máscara con el mismo id no registra dos veces');
+
+    const detached = nodeViewStore('d', undefined);
+    let detachedCalls = 0;
+    const offDetached = detached.subscribe(() => { detachedCalls++; });
+    offDetached();
+    useEditor.setState({ patches: { d: { x: 1 } } });
+    assert.equal(detachedCalls, 0, 'retirado no avisa');
+    offs.push(detached.subscribe(() => { detachedCalls++; }));
+    useEditor.setState({ patches: { d: { x: 2 } } });
+    assert.equal(detachedCalls, 1, 'reconectado avisa');
+
+    let removedCalls = 0, offRemoved = () => {};
+    offs.push(nodeViewStore('r', undefined).subscribe(() => { offRemoved(); }));
+    offRemoved = nodeViewStore('r', undefined).subscribe(() => { removedCalls++; });
+    offs.push(offRemoved);
+    useEditor.setState({ patches: { r: { x: 1 } } });
+    assert.equal(removedCalls, 0, 'retirado durante el dispatch no se llama');
+
+    off();
+    let oldMask = 0, newMask = 0;
+    offs.push(nodeViewStore('g', 'm').subscribe(() => { oldMask++; }));
+    const moved = nodeViewStore('g', 'm2');
+    offs.push(moved.subscribe(() => { newMask++; }));
+    offs.pop()!(); offs.pop()!();
+    offs.push(moved.subscribe(() => { newMask++; }));
+    useEditor.setState({ patches: { m: { x: 9 } } });
+    assert.equal(newMask, 0, 'la máscara anterior ya no despierta');
+    useEditor.setState({ patches: { m2: { x: 9 } } });
+    assert.equal(newMask, 1);
+    assert.equal(oldMask, 0);
+
+    const reused = nodeViewStore('g', undefined);
+    let reusedCalls = 0;
+    offs.push(reused.subscribe(() => { reusedCalls++; }));
+    useEditor.setState({ patches: { g: { x: 5 } }, editingText: 'g' });
+    useEditor.setState({ docId: 'otro', doc: blankDocument('Otro'), patches: {}, editingText: null });
+    assert.equal(reusedCalls, 2, 'cambiar de documento con el mismo id limpia patch y edición');
+    assert.deepEqual(reused.getSnapshot(), { patch: undefined, editing: false, maskPatch: undefined });
+  } finally {
+    offs.forEach(off => off());
+    useEditor.setState(saved, true);
+  }
+});

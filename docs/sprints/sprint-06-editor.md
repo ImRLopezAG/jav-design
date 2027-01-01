@@ -12,6 +12,12 @@ La superficie interactiva se ancla a los cuatro bordes del `main` ya posicionado
 
 No añadir un vaciado síncrono en cada movimiento ni en el pan. Los casos de dos capas superpuestas, liberación del ámbito y restauración por selección, edición y captura se comprueban con `overviewModel.test.ts`, `overviewMount.test.ts` y `cullModel.test.ts`. Las pruebas usan Node y dobles de impacto y no acreditan píxeles de navegador.
 
+## Lectura del estado por nodo
+
+`NodeView` lee patch, estado de edición y patch de máscara mediante `useNodeViewState`, con instantánea estable y notificación por id. Los cambios ajenos no despiertan el nodo, y los cambios simultáneos propios/de máscara producen un solo aviso. No modifica el árbol DOM, estilos, selección ni el camino de exportación. La prueba `tests/editor/state/renderStore.test.ts` cubre reemplazo de máscara, edición, ids reutilizados, desconexión y avisos simultáneos. Ver el contrato de invalidación en [rendimiento](performance.md).
+
+Las colisiones verticales de etiquetas consultan celdas vecinas de 1 × 16 px. El predicado sigue siendo `abs(dx) < 1 && abs(dy) < 16`, con el mismo orden y prioridad de selección. El reparto horizontal no cambia. La prueba diferencial de `frameLabelLayout.test.ts` protege límites fraccionarios, negativos y empates sin tolerancias visuales nuevas.
+
 ## Atajos de teclado
 
 Inicio, el menú, la paleta y «?» abren el mismo diálogo de Arc. `app/ShortcutsDialog.tsx` carga `features/shortcuts/` bajo demanda y conserva el diálogo durante la salida. Desde Inicio se mantiene el proyecto seleccionado y el foco vuelve al control que abrió la ayuda. Escape borra primero la consulta o la selección de una acción y después cierra la ayuda.
@@ -76,7 +82,7 @@ Los botones del lienzo vacío excluyen sus eventos de la captura del puntero. Cr
 
 En la página vacía, la rejilla centra la ayuda en pantallas amplias y reserva a la izquierda el espacio de la barra y las reglas cuando se estrecha el lienzo. La muestra mantiene su proporción al reducirse. A 960 × 600 deben caber el texto y las dos acciones con ambos paneles abiertos.
 
-En Selección y Escala, la caja orientada con los tiradores queda por delante de Vista general. Solo las zonas de interacción de los tiradores reciben eventos. El resto del minimapa permite navegar y plegarlo sin cambiar de posición durante el gesto. Esta prioridad depende de la estructura de `Overlay.tsx` y los selectores de `DocumentOverview.module.css`. Si cambia la estructura, revisar el recorrido opcional `--overview` del arnés de arrastre, que comprueba los ocho tiradores, el teclado, la cancelación táctil y la ayuda vacía con y sin reglas.
+Vista general (minimapa) está apagada por defecto y solo se monta con `localStorage["jav.minimap"] = "1"`; lo que sigue vale cuando está activa. En Selección y Escala, la caja orientada con los tiradores queda por delante de Vista general. Solo las zonas de interacción de los tiradores reciben eventos. El resto del minimapa permite navegar y plegarlo sin cambiar de posición durante el gesto. Esta prioridad depende de la estructura de `Overlay.tsx` y los selectores de `DocumentOverview.module.css`. Si cambia la estructura, revisar el recorrido opcional `--overview` del arnés de arrastre, que comprueba los ocho tiradores, el teclado, la cancelación táctil y la ayuda vacía con y sin reglas.
 
 Cuando la cámara queda quieta 350 ms sin ninguna raíz a la vista aparece «Volver al contenido» (`canvas/BackToContent.tsx`, cuentas en `offscreenModel.ts`). Centra la raíz más cercana sin tocar el zoom y solo la ajusta si no cabe o quedaría como un punto. Si falta la caja de alguna raíz no afirma que esté fuera.
 

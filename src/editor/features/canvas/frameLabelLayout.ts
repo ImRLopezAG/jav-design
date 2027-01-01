@@ -39,13 +39,32 @@ export function frameLabelPositions(rects: readonly ScreenRect[], origin: LabelO
     }
   });
   const column = out.map((_, i) => i).sort((a, b) => Number(keep(b)) - Number(keep(a)) || out[a]!.y - out[b]!.y || b - a);
-  const kept: FrameLabelPosition[] = [];
+  // Cubos de 1 × LABEL_ROW: un choque (|dx| < 1, |dy| < LABEL_ROW) solo puede estar en las 3 × 3 celdas vecinas, y
+  // dentro se aplica el mismo predicado exacto. Con miles de etiquetas la búsqueda lineal era O(n²) por frame.
+  const kept = new Map<string, FrameLabelPosition[]>();
   for (const i of column) {
     const label = out[i]!;
-    if (kept.some((k) => Math.abs(k.x - label.x) < 1 && Math.abs(k.y - label.y) < LABEL_ROW)) label.maxWidth = 0;
-    else kept.push(label);
+    const cx = Math.floor(label.x);
+    const cy = Math.floor(label.y / LABEL_ROW);
+    if (collides(kept, label, cx, cy)) label.maxWidth = 0;
+    else {
+      const key = `${cx},${cy}`;
+      const cell = kept.get(key);
+      if (cell) cell.push(label);
+      else kept.set(key, [label]);
+    }
   }
   return out;
+}
+
+function collides(kept: Map<string, FrameLabelPosition[]>, label: FrameLabelPosition, cx: number, cy: number): boolean {
+  for (let dx = -1; dx <= 1; dx++) {
+    for (let dy = -1; dy <= 1; dy++) {
+      const cell = kept.get(`${cx + dx},${cy + dy}`);
+      if (cell?.some((k) => Math.abs(k.x - label.x) < 1 && Math.abs(k.y - label.y) < LABEL_ROW)) return true;
+    }
+  }
+  return false;
 }
 
 /** El DOM redondea coordenadas transformadas: no escribir estilos por ruido menor a 1/1024 px. */
