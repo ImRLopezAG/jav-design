@@ -36,7 +36,8 @@ test("la asignación acotada dispara ERR_WORKER_OUT_OF_MEMORY", async () => {
   assert.ok(r.ms < 10_000);
 });
 
-test("Bun: el supervisor termina una tarea que supera el umbral de CPU", { skip: !IS_BUN && "en Node la CPU la mide el llamador (cpuUsage)" }, async () => {
+// Solo existe en Bun (suite de Bun): en Node la CPU la mide el llamador con `cpuUsage`, no hay nada que saltar.
+if (IS_BUN) test("Bun: el supervisor termina una tarea que supera el umbral de CPU", async () => {
   const r = await run("const end=Date.now()+2000;while(Date.now()<end){}", "x", 300);
   assert.ok(r.events.includes("err:ERR_JAV_WORKER_CPU_LIMIT"), r.events.join(" "));
 });
