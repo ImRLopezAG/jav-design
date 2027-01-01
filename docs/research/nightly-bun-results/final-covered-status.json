@@ -1,0 +1,48 @@
+{
+  "contract": "relative comparison, window possibly covered",
+  "complete": false,
+  "testedHead": "e1615a9a2d7c0ab6830c68b739a0c4ba0d1bebff",
+  "ledgerEntries": 174,
+  "individuallyValid": 61,
+  "warmupEntries": 36,
+  "acceptedMeasuredPairs": {
+    "startup": 4,
+    "save": 4,
+    "home-idle": 1,
+    "editor-idle": 0,
+    "normal-doc": 0,
+    "large-doc": 0
+  },
+  "requiredPairsPerScenario": 10,
+  "rejectionReasonOccurrences": {
+    "samplingGap": 69,
+    "obstructionChange": 81,
+    "other": 7
+  },
+  "samplingGapMs": [
+    204,
+    1038
+  ],
+  "maxEventLoopDelayMs": 386,
+  "geometryChangeOwnersIncludingPreparation": {
+    "Dock": 113,
+    "T3 Code (Nightly)": 3
+  },
+  "resourceGain": [
+    {
+      "scenario": "home-idle",
+      "memory": {
+        "verdict": "unproven",
+        "why": "cota superior del candidato incompleta"
+      }
+    },
+    {
+      "scenario": "save",
+      "memory": {
+        "verdict": "unproven",
+        "why": "cota superior del candidato incompleta"
+      }
+    }
+  ],
+  "publication": "branch publication authorized for native CI; whole-app result unavailable; benchmarking stopped"
+}

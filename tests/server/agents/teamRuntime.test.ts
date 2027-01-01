@@ -1215,21 +1215,46 @@ test("un checkpoint legible que no se puede comparar o serializar se aísla ante
   try {
     const seed = await f.runtime.launch({ objective: "Reinicio", target: f.target });
     await f.runtime.settled(seed.id);
+    const other = await f.runtime.launch({ objective: "Válido", target: f.target });
+    await f.runtime.settled(other.id);
     const file = join(f.storage.dir, seed.id + ".json");
     const rec = JSON.parse(await readFile(file, "utf8"));
     const page = { index: 0, props: { id: "p", name: "Página", extra: "profundo" } };
     rec.checkpoint.pages.teamMap = [["p", { base: page, last: page }]];
+    // También una intención pendiente profunda: ninguna de las dos se compara ni se reproduce.
+    rec.intent = { before: "0".repeat(64), after: "1".repeat(64), checkpoint: rec.checkpoint };
     const original = JSON.stringify(rec).replaceAll('"profundo"', "[".repeat(9000) + "0" + "]".repeat(9000));
     await writeFile(file, original);
     const warnings = t.mock.method(console, "warn", () => {});
     const onState = t.mock.fn();
+    const calls = f.runner.calls;
     const runtime = new TeamRuntime({ store: f.store, runner: f.runner, exclusive: f.exclusive, batch: f.rpc.batch, storage: f.storage, onState });
     await runtime.init();
-    assert.equal(onState.mock.callCount(), 0);
-    assert.deepEqual(runtime.list(), []);
+    assert.equal(onState.mock.callCount(), 1);
+    assert.deepEqual(runtime.list().map(s => s.id), [other.id]);
     assert.equal(warnings.mock.callCount(), 1);
     assert.ok(f.storage.isIsolated(seed.id));
+    assert.equal(f.storage.isolatedCount, 1);
+    assert.equal(f.runner.calls, calls);
     assert.equal(await readFile(file, "utf8"), original);
+  } finally { await f.cleanup(); }
+});
+
+test("un checkpoint anidado dentro del límite sobrevive a leer, guardar y reabrir", async () => {
+  const f = await fixture();
+  try {
+    const seed = await f.runtime.launch({ objective: "Anidado", target: f.target });
+    await f.runtime.settled(seed.id);
+    const file = join(f.storage.dir, seed.id + ".json");
+    const rec = JSON.parse(await readFile(file, "utf8"));
+    const page = { index: 0, props: { id: "p", name: "Página", extra: "profundo" } };
+    rec.checkpoint.pages.teamMap = [["p", { base: page, last: page }]];
+    await writeFile(file, JSON.stringify(rec).replaceAll('"profundo"', "[".repeat(40) + "0" + "]".repeat(40)));
+    const [loaded] = await f.storage.load();
+    assert.ok(loaded && !f.storage.isIsolated(seed.id));
+    await f.storage.save(loaded);
+    const [reopened] = await f.storage.load();
+    assert.deepEqual(reopened!.checkpoint.pages, loaded.checkpoint.pages);
   } finally { await f.cleanup(); }
 });
 
@@ -1244,6 +1269,10 @@ test("guardar valida el estado, los límites y ambos checkpoints sin sustituir e
     const message = { id: 1, kind: "progress" as const, text: " ", from: "fixture", at: "" };
     const overLimit = Array.from({ length: 201 }, (_, i) => ({ ...message, text: "Texto", id: i + 1 }));
     const broken = { ...record.checkpoint, orders: new Map([["node:f", [1]]]) };
+    let nested: unknown = 0;
+    for (let i = 0; i < 9000; i++) nested = [nested];
+    const deepPage = { index: 0, props: { id: "p", name: "Página", extra: nested } };
+    const deep = { ...record.checkpoint, pages: new Map([["p", { base: deepPage, last: deepPage }]]) };
     for (const candidate of [
       { ...record, state: { ...record.state, messages: [message] } },
       { ...record, state: { ...record.state, messages: overLimit } },
@@ -1251,6 +1280,8 @@ test("guardar valida el estado, los límites y ambos checkpoints sin sustituir e
       { ...record, coordinationTurns: 21 },
       { ...record, checkpoint: broken },
       { ...record, intent: { before: "0".repeat(64), after: "1".repeat(64), checkpoint: broken } },
+      { ...record, checkpoint: deep },
+      { ...record, intent: { before: "0".repeat(64), after: "1".repeat(64), checkpoint: deep } },
     ]) {
       await assert.rejects(f.storage.save(candidate as typeof record), /inválido para guardar/);
       assert.deepEqual(await readFile(file), original);

@@ -1,0 +1,118 @@
+[
+  {
+    "arm": "embedded-bytecode",
+    "mode": "mcp",
+    "round": 1,
+    "valid": true,
+    "metrics": {
+      "readyMs": 38.474958000000015,
+      "cpuToReadySeconds": 0.058263583,
+      "cpuReadyReadDelayMs": 28.43141700000001,
+      "rssMiB": 62.0859375,
+      "footprintMiB": 32.524147033691406,
+      "idleCpuSeconds": 0.0017434590000000028,
+      "cumulativeCpuSeconds": 0.072130583,
+      "idleWindowMs": 1984
+    },
+    "descendants": [
+      {
+        "pid": 97940,
+        "startUs": 1798768652759205
+      }
+    ],
+    "leftovers": 0,
+    "stderr": "[Disk Cache] Cache hit for sourceCode\n[Disk Cache] Cache miss for sourceCode\n[jav-mcp] listo (agente: Jav Agent, servidor: http://127.0.0.1:54491)\n",
+    "root": {
+      "pid": 97940,
+      "startUs": 1798768652759205
+    }
+  },
+  {
+    "arm": "embedded-bytecode",
+    "mode": "server",
+    "round": 1,
+    "valid": true,
+    "metrics": {
+      "readyMs": 140.2428749999999,
+      "cpuToReadySeconds": 0.209113833,
+      "cpuReadyReadDelayMs": 31.839458000000377,
+      "rssMiB": 94.140625,
+      "footprintMiB": 53.86015319824219,
+      "idleCpuSeconds": 0.003396750000000004,
+      "cumulativeCpuSeconds": 0.221931416,
+      "idleWindowMs": 1933,
+      "saveAckMs": 8.229333000001134,
+      "saveMs": 270.41354200000023
+    },
+    "descendants": [
+      {
+        "pid": 98033,
+        "startUs": 1798768656916253
+      }
+    ],
+    "leftovers": 0,
+    "stderr": "[Disk Cache] Cache hit for sourceCode\n[Disk Cache] Cache miss for sourceCode\n",
+    "root": {
+      "pid": 98033,
+      "startUs": 1798768656916253
+    }
+  },
+  {
+    "arm": "embedded",
+    "mode": "mcp",
+    "round": 1,
+    "valid": true,
+    "metrics": {
+      "readyMs": 161.41466700000092,
+      "cpuToReadySeconds": 0.189564874,
+      "cpuReadyReadDelayMs": 24.411082999999053,
+      "rssMiB": 80.265625,
+      "footprintMiB": 39.46943664550781,
+      "idleCpuSeconds": 0.0027192499999999786,
+      "cumulativeCpuSeconds": 0.210764291,
+      "idleWindowMs": 1931
+    },
+    "descendants": [
+      {
+        "pid": 98097,
+        "startUs": 1798768661434309
+      }
+    ],
+    "leftovers": 0,
+    "stderr": "[Disk Cache] Cache miss for sourceCode\n[Disk Cache] Cache miss for sourceCode\n[jav-mcp] listo (agente: Jav Agent, servidor: http://127.0.0.1:54526)\n",
+    "root": {
+      "pid": 98097,
+      "startUs": 1798768661434309
+    }
+  },
+  {
+    "arm": "embedded",
+    "mode": "server",
+    "round": 1,
+    "valid": true,
+    "metrics": {
+      "readyMs": 227.20100000000093,
+      "cpuToReadySeconds": 0.282781875,
+      "cpuReadyReadDelayMs": 20.18383399999948,
+      "rssMiB": 111.609375,
+      "footprintMiB": 62.06327819824219,
+      "idleCpuSeconds": 0.00265333299999998,
+      "cumulativeCpuSeconds": 0.292113874,
+      "idleWindowMs": 1936,
+      "saveAckMs": 12.124665999999706,
+      "saveMs": 272.23654100000203
+    },
+    "descendants": [
+      {
+        "pid": 98105,
+        "startUs": 1798768665689960
+      }
+    ],
+    "leftovers": 0,
+    "stderr": "[Disk Cache] Cache miss for sourceCode\n[Disk Cache] Cache miss for sourceCode\n",
+    "root": {
+      "pid": 98105,
+      "startUs": 1798768665689960
+    }
+  }
+]

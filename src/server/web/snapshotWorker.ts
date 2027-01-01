@@ -8,19 +8,17 @@
  * (bytes de una página que no controlamos); el código es nuestro y puro, así que el riesgo es agotar recursos, y eso
  * lo acotan los límites del pool. Nada de lo que llega se escribe en consola: los errores salen como **código**.
  *
- * Protocolo (un trabajo por hilo, en este orden):
- *   principal → hilo  { type: "decode", bytes: ArrayBuffer (transferido), opts }
- *   hilo → principal  { type: "plan", targets: { svg, topLayer, select } } | { type: "error", code }
- *   principal → hilo  { type: "helper", json }                             (respuesta del ayudante, ≤ 4 MB)
- *   hilo → principal  { type: "tree", json }  (WebTree v2, ≤ 4 MB; 16 MB con `opts.lane`) | { type: "error", code }
- * Tras `tree` o `error` el hilo ya no acepta nada (el pool lo termina siempre).
+ * Protocolo en `decoderProtocol.ts` (un trabajo por hilo). Tras `tree` o `error` el hilo ya no acepta nada.
+ * En Nightly con Bun el hilo no corre en el servidor: lo arranca el anfitrión de Electron (`desktop/decoderHost.ts`)
+ * con los mismos `resourceLimits` de V8.
  *
  * El decodificador se inyecta (`SnapshotDecoder`): las pruebas usan uno falso y el de producción es el orquestador
  * de `core/web/snapshot/snapshotDecode.ts` (F1-T8) adaptado en `DEFAULT_DECODER`. Si el hilo no carga (falta el
  * archivo, error al evaluar), el pool lo ve como `workerUnavailable` y el importador usa v1: nunca se decodifica v2
  * en el hilo principal.
  */
-import { readPageProjection, type PageProjection } from "../../core/web/snapshot/pageProjection.ts";
+import { readPageProjection } from "../../core/web/snapshot/pageProjection.ts";
+import { DECODER_ERROR_CODES, SNAPSHOT_WORKER_TAG, type DecoderReply, type SnapshotDecodeOptions } from "./decoderProtocol.ts";
 import { isMainThread, parentPort, workerData } from "node:worker_threads";
 import { finishDecode, planDecode } from "../../core/web/snapshot/snapshotDecode.ts";
 import { readSnapshot } from "../../core/web/snapshot/snapshotRead.ts";
@@ -37,45 +35,10 @@ import {
   type SnapshotView,
 } from "../../core/web/snapshot/snapshotTypes.ts";
 
-// ─── Protocolo ────────────────────────────────────────────────────────────────────────────────────────────────
+// ─── Protocolo (inerte, en `decoderProtocol.ts`) ──────────────────────────────────────────────────────────────
 
-/** Opciones de `decode` (D4). Las fija el servidor, no la página. */
-export interface SnapshotDecodeOptions {
-  /** `backendNodeId` del elemento del selector; sin él, la página entera. */
-  selectorBackendId?: number;
-  viewport: { w: number; h: number };
-  maxPageHeight: number;
-  /**
-   * Región en px CSS de documento (captura en vivo, F2-T4). La fija el servidor a partir de `Page.getLayoutMetrics`;
-   * aquí se revalida: números finitos, `|x|`, `|y|` ≤ `WEB_MAX_COORD` y `w`, `h` en (0, `WEB_MAX_COORD`].
-   */
-  pageProjection?: PageProjection;
-  crop?: { x: number; y: number; w: number; h: number; layoutX?: number; layoutY?: number };
-  /**
-   * Píxeles físicos por px CSS de la geometría del snapshot (`isDeviceScale`). La mide el servidor con
-   * `Page.getLayoutMetrics` en la captura en vivo; ausente = 1 (importar web: Chrome sin escala de dispositivo).
-   */
-  deviceScale?: number;
-  /**
-   * Carril de importación (spec 066 · D7, F3-T6): decodifica con `WEB_LIMITS_LANE` y admite una salida de hasta
-   * 16 MiB (`snapshotTreeChars`). Solo `true` o ausente; lo pone el servidor cuando el llamador lo pide.
-   */
-  lane?: true;
-}
-
-export type DecoderRequest =
-  | { type: "decode"; bytes: ArrayBuffer; opts: SnapshotDecodeOptions }
-  | { type: "helper"; json: string };
-
-export type DecoderReply =
-  | { type: "plan"; targets: { svg: number[]; topLayer: number[]; select: number[] } }
-  | { type: "tree"; json: string }
-  | { type: "error"; code: SnapshotErrorCode };
-
-export const DECODER_ERROR_CODES: readonly SnapshotErrorCode[] = Object.freeze(["contract", "tooBig", "empty", "invalid"]);
-
-/** Marca de `workerData` con la que el pool arranca este archivo (sin ella, importarlo no hace nada). */
-export const SNAPSHOT_WORKER_TAG = "jav-web-snapshot/1";
+export { DECODER_ERROR_CODES, SNAPSHOT_WORKER_TAG } from "./decoderProtocol.ts";
+export type { DecoderReply, DecoderRequest, SnapshotDecodeOptions } from "./decoderProtocol.ts";
 
 // ─── Punto de inyección del decodificador ─────────────────────────────────────────────────────────────────────
 

@@ -35,7 +35,7 @@
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess, execFileSync } from "node:child_process";
 import { addAbortListener, once } from "node:events";
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync, realpathSync, writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, symlink, unlink, writeFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { createRequire } from "node:module";
@@ -63,6 +63,7 @@ import { checkWebFrame, WEB_FRAME_FIXTURE, WEB_FRAME_FIXTURE_B } from "./desktop
 import { buildCaptureApp, captureBuildIdentity, verifiedCaptureBuild } from "./desktop-capture/buildEvidence.ts";
 import { compareCatalogPair, PIXEL_PAIRS, type PixelPair, type RegionWitnesses, type RoundTripStage } from "./desktop-capture/roundTripEvidence.ts";
 import { hashTree } from "./desktopBuild.ts";
+import { expectationFromArgs, packagePaths, selectPackage } from "./desktopPackage.ts";
 
 const ROOT = resolve(import.meta.dirname, "..");
 const argv = process.argv.slice(2);
@@ -71,6 +72,14 @@ const opt = (name: string) => {
   return i >= 0 ? argv[i + 1] : undefined;
 };
 const flag = (name: string) => argv.includes(`--${name}`);
+// `--app <ruta> [--channel nightly] [--backend node|bun|bun-embedded]`: la parte de app corre sobre ese artefacto
+// empaquetado (identidad comprobada en su manifiesto, sin compilar) en vez de `electron .` con el servidor de fuentes.
+/** Comprobaciones que dependen del registro por stdout y no se pueden acreditar con el paquete; nunca cuentan como pasadas. */
+const notApplicable: string[] = [];
+const packaged = opt("app") === undefined ? undefined : (() => {
+  const expect = expectationFromArgs(argv);
+  return selectPackage(packagePaths(ROOT, expect.channel ?? "production", opt("app")), expect);
+})();
 const iterations = Number(opt("iterations") ?? 20);
 const takes = Number(opt("takes") ?? 3);
 const outDir = resolve(ROOT, opt("out") ?? ".factory/desktop-capture");
@@ -538,6 +547,8 @@ async function app(tmp: string, metrics: Record<string, unknown>, buildId: strin
     ...baseEnv(tmp),
     ...(navigationCheck ? { PATH: nodeBin + ":" + process.env.PATH } : {}),
     ...(selectedCard ? { JAV_ALLOW_DEBUG: "1", JAV_SMOKE_DOWNLOAD_DIR: downloads } : {}),
+    // El paquete solo abre CDP con la depuración permitida de forma explícita.
+    ...(packaged ? { JAV_ALLOW_DEBUG: "1" } : {}),
     JAV_PORT: String(PORTS.app),
     JAV_REUSE: "0",
     JAV_DOCS_DIR: dirs.docs,
@@ -556,8 +567,10 @@ async function app(tmp: string, metrics: Record<string, unknown>, buildId: strin
   signal.throwIfAborted();
   const launched = performance.now();
   // El comparador lee RGB sin aplicar perfiles ICC. Usa el mismo espacio que el PNG del editor.
-  const child = spawn(ELECTRON, [ROOT, `--remote-debugging-port=${PORTS.debug}`, "--use-mock-keychain", ...(selectedCard ? ["--force-color-profile=srgb"] : [])], {
-    cwd: ROOT,
+  const appArgs = [`--remote-debugging-port=${PORTS.debug}`, "--use-mock-keychain", ...(selectedCard ? ["--force-color-profile=srgb"] : [])];
+  if (packaged) for (const key of ["ELECTRON_RUN_AS_NODE", "JAV_DIST_DIR", "JAV_MCP_BUNDLE", "NODE_OPTIONS", "JAV_DEV"]) delete env[key];
+  const child = spawn(packaged ? packaged.exe : ELECTRON, packaged ? appArgs : [ROOT, ...appArgs], {
+    cwd: packaged ? dir : ROOT,
     env,
     stdio: ["ignore", "pipe", "pipe"],
     detached: true,
@@ -582,13 +595,29 @@ async function app(tmp: string, metrics: Record<string, unknown>, buildId: strin
     assert.equal(startup.buildId, buildId, "El main de Electron cargó un build distinto");
     assert.equal(startup.desktopPid, child.pid);
     serverPid = startup.serverPid;
-    metrics.runtimeIdentity = { buildId: startup.buildId, serverPid, desktopPid: startup.desktopPid, port: startup.port, server: "development-source" };
+    metrics.runtimeIdentity = { buildId: startup.buildId, serverPid, desktopPid: startup.desktopPid, port: startup.port,
+      server: packaged ? `packaged-${packaged.backend}` : "development-source" };
+    if (packaged) {
+      // El servidor que atiende la captura debe ser el del paquete elegido (Electron como Node o `jav-backend`).
+      const comm = serverPid === null ? "" : execFileSync("ps", ["-o", "comm=", "-p", String(serverPid)], { encoding: "utf8" }).trim();
+      appCheck("el servidor hijo es el del paquete elegido", comm !== "" && realpathSync(comm) === realpathSync(packaged.server.command), comm);
+    }
     metrics.appStartMs = Math.round(performance.now() - launched);
     appCheck("la app arranca con su servidor aislado en el puerto pedido", startup.port === PORTS.app && serverPid !== null, `servidor ${serverPid} · ${metrics.appStartMs} ms`);
 
     // ── Token: por IPC, nunca por el entorno ──
     const bridgeAt = performance.now();
-    await until("puente de captura conectado", () => output.includes("puente:conectado"), 20_000, 25);
+    if (packaged) {
+      // El paquete no vuelca su registro por la salida estándar: se espera al estado autenticado del servidor (editor
+      // y renderer nativo conectados). Que el puente de captura funciona lo acreditan después las tomas de la vista
+      // integrada, que no existen sin él.
+      await until("renderer nativo conectado", async () => {
+        const res = await fetch(`${origin}/api/rpc`, { method: "POST", headers: { "content-type": "application/json", "x-jav-client": "smoke" },
+          body: JSON.stringify({ method: "health", params: {} }), signal: AbortSignal.timeout(2000) });
+        const body = (await res.json()) as { ok: boolean; result?: { editorConnected?: boolean; nativeRendererConnected?: boolean; pid?: number } };
+        return body.ok && body.result?.pid === serverPid && body.result.editorConnected === true && body.result.nativeRendererConnected === true;
+      }, 30_000, 50);
+    } else await until("puente de captura conectado", () => output.includes("puente:conectado"), 20_000, 25);
     metrics.bridgeConnectAfterRendererMs = Math.round(performance.now() - bridgeAt);
     const psServer = execFileSync("ps", ["eww", "-o", "command=", "-p", String(serverPid)], { encoding: "utf8" });
     const psDesktop = execFileSync("ps", ["eww", "-o", "command=", "-p", String(child.pid)], { encoding: "utf8" });
@@ -613,7 +642,8 @@ async function app(tmp: string, metrics: Record<string, unknown>, buildId: strin
     const badToken = await tryBridge({ "x-jav-capture-token": "A".repeat(43) });
     const withOrigin = await tryBridge({ "x-jav-capture-token": "A".repeat(43), origin });
     appCheck("/desktop-capture: sin token 401, token malo 401, con Origin 403", noToken === "401" && badToken === "401" && withOrigin === "403", `${noToken} · ${badToken} · ${withOrigin}`);
-    appCheck("el puente sigue conectado tras los intentos ajenos", !/puente:(conectar|rechaz)/.test(output.split("puente:conectado").slice(1).join("")));
+    if (packaged) notApplicable.push("el puente sigue conectado tras los intentos ajenos (el registro del paquete no sale por stdout)");
+    else appCheck("el puente sigue conectado tras los intentos ajenos", !/puente:(conectar|rechaz)/.test(output.split("puente:conectado").slice(1).join("")));
 
     // ── Editor por CDP: el socket del renderer nativo ──
     metrics.appBrowser = ((await (await fetch(`http://127.0.0.1:${PORTS.debug}/json/version`, { signal })).json()) as { Browser?: string }).Browser ?? null;
@@ -957,7 +987,8 @@ async function app(tmp: string, metrics: Record<string, unknown>, buildId: strin
       ["health", "healthLocalhost", "linkLocal"].every((k) => String(fromPage[k]).startsWith("error:")) && ["ws", "bridge", "linkLocalWs"].every((k) => fromPage[k] === "error"),
       JSON.stringify(fromPage),
     );
-    appCheck("el puente sigue conectado tras el intento de la página", !output.split("puente:conectado").slice(1).join("").includes("puente:conectar"));
+    if (packaged) notApplicable.push("el puente sigue conectado tras el intento de la página (registro fuera de stdout)");
+    else appCheck("el puente sigue conectado tras el intento de la página", !output.split("puente:conectado").slice(1).join("").includes("puente:conectar"));
 
     // La navegación bloqueada deja la barra en error. Recuperar la página antes de probar su emulación.
     const beforeRecovery = parseCaptureReadiness((await lastState())?.readiness)?.generation ?? -1;
@@ -1000,7 +1031,10 @@ async function app(tmp: string, metrics: Record<string, unknown>, buildId: strin
     const close = await send({ type: "capture:close" });
     const closed = await reply("capture:closed", close.ref);
     appCheck("capture:close", closed.m.ok === true);
-    appCheck("el canario de la página no sale por la salida de la app ni del servidor", !output.includes(CANARY_PAGE));
+    // Empaquetado, el servidor escribe su registro en el perfil temporal: también se revisa ahí.
+    const serverLog = packaged ? await readFile(join(dirs.userData, "server.log"), "utf8").catch(() => null) : "";
+    appCheck("el canario de la página no sale por la salida de la app ni del servidor", serverLog !== null && !(output + serverLog).includes(CANARY_PAGE),
+      serverLog === null ? "falta server.log del paquete" : "");
   } finally {
     page?.close();
     editor?.close();
@@ -1072,7 +1106,8 @@ async function main(): Promise<number> {
     currentStage = "build";
     if (runApp) {
       const t = performance.now();
-      identity = flag("skip-build")
+      if (packaged && navigationCheck) throw new Error("--navigation necesita el servidor de fuentes (barrera de commit); no se combina con --app");
+      identity = packaged ? undefined : flag("skip-build")
         ? (qualification ? verifiedCaptureBuild(ROOT) : captureBuildIdentity(ROOT))
         : buildCaptureApp(ROOT);
       metrics.buildMs = Math.round(performance.now() - t);
@@ -1094,7 +1129,7 @@ async function main(): Promise<number> {
     }
     if (runApp) {
       currentStage = webFrameCheck ? "web-frame" : browserSessionCheck ? "browser-session" : inspectorCheck ? "inspector" : navigationCheck ? "navigation" : fullPageCheck ? "full-page" : "native-app";
-      await app(tmp, metrics, identity!.manifest.buildId, record);
+      await app(tmp, metrics, packaged ? packaged.manifest.buildId : identity!.manifest.buildId, record);
     }
   } catch (error) {
     if (!expectedInterruption(error)) failure(currentStage, error);
@@ -1162,8 +1197,10 @@ async function main(): Promise<number> {
     takes,
     ports: PORTS,
     metrics,
-    provenance: { build: identity ?? null, fixturesSha256: fixturesAtStart, fontSha256, electronBinarySha256: hashTree(ELECTRON) },
-    checkpoints, comparisons, errors,
+    provenance: { build: packaged ? { manifest: packaged.manifest } : identity ?? null,
+      package: packaged ? { exe: packaged.exe, channel: packaged.channel, backend: packaged.backend } : null, fixturesSha256: fixturesAtStart, fontSha256,
+      electronBinarySha256: hashTree(packaged ? packaged.exe : ELECTRON) },
+    checkpoints, comparisons, errors, notApplicable,
     checks,
     failed: failed.length,
     fatal,

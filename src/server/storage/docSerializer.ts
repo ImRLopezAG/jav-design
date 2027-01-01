@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { Worker } from "node:worker_threads";
 import type { JavDocument } from "../../core/model/types.ts";
+import { EMBEDDED_BACKEND, embeddedWorkerUrl } from "../runtime/embedded.ts";
 
 /**
  * Fase 5 · serializar un documento para guardarlo: el texto del `.jav` (indentado, legible en git), su huella y la
@@ -10,7 +11,8 @@ import type { JavDocument } from "../../core/model/types.ts";
  * instantánea comprimida. `docText(JSON.parse(JSON.stringify(doc))) === docText(doc)` para datos JSON (mismas claves
  * en el mismo orden, números con representación exacta), y la huella lo comprueba al leer cada instantánea. El código
  * del hilo es una cadena fija de este archivo (`eval: true`): no hay archivo aparte que empaquetar en escritorio, CLI
- * ni VSIX. Si el hilo no arranca o se cae, se hace en el hilo principal (`serializeDocumentSync`), igual que antes.
+ * ni VSIX. En el backend embebido de Nightly la misma cadena se compila dentro del ejecutable como hilo propio
+ * (`runtime/embedded.ts`). Si el hilo no arranca o se cae, se hace en el hilo principal (`serializeDocumentSync`).
  *
  * Cadenas grandes (fotos en base64): no pasan por el `JSON.stringify` del hilo principal. `stripLargeStrings` las
  * cambia por una marca con un nonce aleatorio del trabajo (copia solo el camino hasta ellas, el documento no se toca)
@@ -56,7 +58,7 @@ export function serializeDocumentSync(doc: JavDocument): SerializedDocument {
  * el servidor de la extensión. Los `ArrayBuffer` se transfieren (sin copia); `own` evita transferir un trozo de un
  * búfer compartido (el pool de `Buffer` no es transferible).
  */
-const WORKER_SOURCE = `
+export const SERIALIZER_WORKER_SOURCE = `
 const { parentPort } = require("node:worker_threads");
 const { createHash } = require("node:crypto");
 const { gzipSync } = require("node:zlib");
@@ -239,7 +241,9 @@ export class DocumentSerializer {
   private ensureWorker(): Worker | null {
     if (this.worker) return this.worker;
     try {
-      const worker = new Worker(WORKER_SOURCE, { eval: true, name: "jav-serializer", env: {} });
+      const worker = EMBEDDED_BACKEND
+        ? new Worker(embeddedWorkerUrl("serializer"), { name: "jav-serializer", env: {} })
+        : new Worker(SERIALIZER_WORKER_SOURCE, { eval: true, name: "jav-serializer", env: {} });
       worker.unref();
       worker.on("message", (reply: WorkerReply) => this.onReply(reply));
       worker.on("error", (err) => this.fail(worker, err));

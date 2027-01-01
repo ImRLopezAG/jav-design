@@ -37,6 +37,7 @@ import { EXPORT_FORMATS } from "../core/model/types.ts";
 import { EXTERNAL_SIGNATURE } from "../core/agents/signature.ts";
 import { isExternalOnly, toolAnnotations, TOOLS, type ToolName } from "../core/agents/tools.ts";
 import { createMcpClient } from "./mcpInstance.ts";
+import { entryPoint } from "./channelHome.ts";
 import { MAX_GROUP_AGENTS, MAX_RUNNING_GROUP_AGENTS, MAX_WAIT_SECONDS, MCP_AGENT_MINUTES, MCP_BUDGET_DEFAULT, MCP_BUDGET_MAX, MCP_BUDGET_MIN, MIN_VARIANTS } from "../core/agents/group.ts";
 import { ASSET_LIMITS, ASSET_PROVIDER_IDS, VECTOR_DETAILS } from "../core/assets/assets.ts";
 import { TRACE_LIMITS } from "../core/assets/trace.ts";
@@ -77,11 +78,12 @@ async function healthy(): Promise<boolean> {
  * Sprint 7 · R7: por qué no se arranca un servidor propio (null = sí se puede). Solo el MCP de fuente lanzado por un
  * agente externo (`claude mcp add … tsx src/server/mcp.ts`) arranca uno, como siempre. Nunca:
  * - empaquetado (`ELECTRON_RUN_AS_NODE=1`, app de escritorio): no hay `tsx` ni `node_modules`; el servidor es el de la app;
+ * - ejecutable de Bun de Nightly (`argv[1]` virtual `/$bunfs/…`): el mismo caso, sin variable de entorno que lo delate;
  * - MCP del chat (`JAV_ALLOWED_TOOLS`): lo lanzó un servidor; arrancar otro con este entorno no tiene sentido;
  * - `JAV_MCP_AUTOSTART=0` o CI (`CI` definido y distinto de `0`/`false`): pruebas aisladas sin servidores reales.
  */
 function autostartBlocked(env: NodeJS.ProcessEnv = process.env): string | null {
-  if (env.ELECTRON_RUN_AS_NODE === "1") return "abre la app Jav Design (este MCP es el de la app y no arranca servidores)";
+  if (env.ELECTRON_RUN_AS_NODE === "1" || entryPoint() !== process.argv[1]) return "abre la app Jav Design (este MCP es el de la app y no arranca servidores)";
   if (CHAT) return "el servidor que lanzó este agente ya no responde";
   if (env.JAV_MCP_AUTOSTART === "0") return "el arranque automático está desactivado (JAV_MCP_AUTOSTART=0)";
   if (env.CI !== undefined && env.CI !== "" && env.CI !== "0" && env.CI.toLowerCase() !== "false") return "en CI no se arranca un servidor automáticamente";

@@ -1,0 +1,19 @@
+{
+  "benchmark": {
+    "rows": 88,
+    "invalid": 0,
+    "leftovers": 0
+  },
+  "workerProbeLog": "[Disk Cache] Cache hit for sourceCode\n[Disk Cache] Cache miss for sourceCode\n[Disk Cache] Cache hit for sourceCode\n[Disk Cache] Cache miss for sourceCode\n[Disk Cache] Cache hit for sourceCode\n[Disk Cache] Cache miss for sourceCode\n[Disk Cache] Cache hit for sourceCode\n[Disk Cache] Cache miss for sourceCode\n[Disk Cache] Cache miss for sourceCode\n[Disk Cache] Cache miss for sourceCode\n[{\"worker\":\"serializer\",\"ok\":true},{\"worker\":\"snapshot\",\"reply\":{\"type\":\"error\",\"code\":\"contract\"}},{\"worker\":\"registry\",\"ok\":true,\"jsBytes\":2195}]\n",
+  "buildLogs": {
+    "embedded-bytecode": "  [97ms]  minify  -10.44 MB (estimate)\n[2.063s]  bundle  10 modules\n  [19ms] compile  <workspace>/.factory/nightly-bun-embedded/embedded-bytecode/server/jav-backend\n",
+    "embedded": "  [88ms]  minify  -10.44 MB (estimate)\n  [35ms]  bundle  10 modules\n  [11ms] compile  <workspace>/.factory/nightly-bun-embedded/embedded/server/jav-backend\n"
+  },
+  "hostProof": {
+    "echo": true,
+    "arrayBufferTransfer": true,
+    "termination": true,
+    "binarySha256": "826f53540c346a768d00f5a16eef82789afab4ff72cb58a6efa4d0c61508521c",
+    "hardMemoryCapProven": false
+  }
+}

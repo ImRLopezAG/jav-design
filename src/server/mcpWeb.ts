@@ -23,14 +23,18 @@ function fingerprint(root: string, inputs: string[]) {
   return digest.digest("hex");
 }
 
-/** Una sola receta para escritorio y web. No cargar esbuild en procesos MCP ni en escritorio. */
-export async function compileMcp(root: string, web: boolean) {
+/**
+ * Una sola receta para escritorio y web. No cargar esbuild en procesos MCP ni en escritorio. `embedded`: `define` y
+ * `banner` del backend embebido de Nightly (`scripts/bunBackend.ts`), que sustituyen los de Node.
+ */
+export async function compileMcp(root: string, web: boolean, embedded?: { define: Record<string, string>; banner: { js: string } }) {
   const { build } = await import("esbuild");
   const result = await build({
     absWorkingDir: root, entryPoints: ["src/server/mcp.ts"], write: false, metafile: true,
     platform: "node", format: "esm", target: "node22", bundle: true, logLevel: "warning",
     external: ["bufferutil", "utf-8-validate", "esbuild", "esbuild-wasm", "@libsql/*"],
-    banner: { js: 'import { createRequire as __jav_cr } from "node:module"; const require = __jav_cr(import.meta.url);' },
+    banner: embedded?.banner ?? { js: 'import { createRequire as __jav_cr } from "node:module"; const require = __jav_cr(import.meta.url);' },
+    ...(embedded ? { define: embedded.define } : {}),
     preserveSymlinks: web, minifyWhitespace: web,
   });
   const code = result.outputFiles[0]!.contents;

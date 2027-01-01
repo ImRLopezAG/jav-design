@@ -25,8 +25,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import WebSocket from "ws";
 import { blankDocument } from "../src/core/library/starter.ts";
 import { channelIdentity, channelPaths, type DesktopChannel } from "../desktop/channel.ts";
-import { unpackedDir } from "./desktop-config.ts";
-import { manifestChannel, readBuildManifest } from "./desktopBuild.ts";
+import { expectationFromArgs, packagePaths, selectPackage, type SelectedPackage } from "./desktopPackage.ts";
 import { waitForDesktop } from "./desktopRebuild.ts";
 import { nativeSmokeArgs } from "./desktop-smoke-args.ts";
 
@@ -60,20 +59,20 @@ report.realDefaultPaths = { production: { ...real.production, privateDir: realPr
 
 // ── 2 · Las dos apps a la vez ────────────────────────────────────────
 interface Running {
-  channel: DesktopChannel; exe: string; resources: string; child: ChildProcess; port: number; cdpPort: number;
+  channel: DesktopChannel; exe: string; resources: string; pkg: SelectedPackage; child: ChildProcess; port: number; cdpPort: number;
   dirs: Record<string, string>; env: NodeJS.ProcessEnv; output: string;
 }
+// `--backend node|bun|bun-embedded` se aplica solo a Nightly.
+const nightlyExpectation = expectationFromArgs([...args.filter((a, i) => a !== "--channel" && args[i - 1] !== "--channel"), "--channel", "nightly"]);
 const tmp = await mkdtemp(join(tmpdir(), "jav-channels-"));
 const apps: Running[] = [];
 const HOME = join(tmp, "home");
 
 async function launch(channel: DesktopChannel): Promise<Running> {
-  const id = channelIdentity(channel);
-  const app = join(ROOT, id.releaseDir, unpackedDir("mac", arch), `${id.productName}.app`);
-  const exe = join(app, "Contents", "MacOS", id.productName);
-  const resources = join(app, "Contents", "Resources");
-  assert.ok(existsSync(exe), `falta ${exe}: npm run desktop:build -- --channel ${channel}`);
-  assert.equal(manifestChannel(readBuildManifest(join(resources, "build-identity.json"))), channel);
+  // Producción siempre con Node; Nightly con el backend pedido por `--backend` (o el de su manifiesto).
+  const pkg = selectPackage(packagePaths(ROOT, channel, undefined, "mac", arch), channel === "nightly" ? { ...nightlyExpectation, channel } : { channel, backend: "node" });
+  const { exe, resources } = pkg;
+  report[`package-${channel}`] = { backend: pkg.backend, buildId: pkg.manifest.buildId, commit: pkg.manifest.commit, runtime: pkg.manifest.runtime ?? null };
   const dirs = Object.fromEntries(["docs", "userData", "fonts", "skills", "models"].map((d) => [d, join(tmp, channel, d)]));
   await mkdir(HOME, { recursive: true, mode: 0o700 });
   for (const d of Object.values(dirs)) await mkdir(d, { recursive: true });
@@ -89,12 +88,11 @@ async function launch(channel: DesktopChannel): Promise<Running> {
   for (const key of ["ELECTRON_RUN_AS_NODE", "JAV_PORT", "JAV_PRIVATE_DIR", "JAV_EXPORT_ROOT", "JAV_AGENT_WORKDIR"]) delete env[key];
   const startup = join(tmp, channel, "startup.json");
   const child = spawn(exe, nativeSmokeArgs("mac", cdpPort), { env: { ...env, JAV_STARTUP_REPORT: startup }, stdio: ["ignore", "pipe", "pipe"] });
-  const running: Running = { channel, exe, resources, child, port: 0, cdpPort, dirs, env, output: "" };
+  const running: Running = { channel, exe, resources, pkg, child, port: 0, cdpPort, dirs, env, output: "" };
   child.stdout?.on("data", (d) => (running.output += String(d)));
   child.stderr?.on("data", (d) => (running.output += String(d)));
   apps.push(running);
-  const build = readBuildManifest(join(resources, "build-identity.json"));
-  const ready = await waitForDesktop(startup, { buildId: build.buildId, desktopPid: child.pid!, executable: exe }, 45_000);
+  const ready = await waitForDesktop(startup, { buildId: pkg.manifest.buildId, desktopPid: child.pid!, executable: exe }, 45_000);
   assert.equal(ready.status, "ready", `${channel}: ${JSON.stringify(ready)}\n${running.output.slice(-2000)}`);
   running.port = ready.report!.port;
   return running;
@@ -148,8 +146,8 @@ async function mcpState(app: Running) {
   const id = channelIdentity(app.channel);
   const mcp = new Client({ name: "channels", version: "1" });
   const transport = new StdioClientTransport({
-    command: app.exe, args: [join(app.resources, "server", "mcp.mjs")], stderr: "pipe",
-    env: { ...(app.env as Record<string, string>), ELECTRON_RUN_AS_NODE: "1", JAV_PORT: String(app.port === id.defaultPort ? id.defaultPort : app.port) },
+    command: app.pkg.mcp.command, args: app.pkg.mcp.args, stderr: "pipe",
+    env: { ...(app.env as Record<string, string>), ...app.pkg.mcp.env, JAV_PORT: String(app.port === id.defaultPort ? id.defaultPort : app.port) },
   });
   await mcp.connect(transport);
   try {
@@ -179,11 +177,11 @@ async function exportsOf(app: Running) {
   await rpc(app, "openDocument", { id: docs.active }).catch(() => {});
   const state = await rpc<{ topLevel: { id: string }[] }>(app, "getState", { docId: docs.active });
   const id = state.topLevel[0]!.id;
-  const base: Record<string, string> = { HOME, PATH: process.env.PATH ?? "/usr/bin:/bin", ELECTRON_RUN_AS_NODE: "1", JAV_PORT: String(app.port) };
+  const base: Record<string, string> = { HOME, PATH: process.env.PATH ?? "/usr/bin:/bin", ...app.pkg.mcp.env, JAV_PORT: String(app.port) };
   const c = app.channel;
   const run = async (env: Record<string, string>, calls: [string, Record<string, unknown>][]) => {
     const mcp = new Client({ name: "channels-export", version: "1" });
-    await mcp.connect(new StdioClientTransport({ command: app.exe, args: [join(app.resources, "server", "mcp.mjs")], env, stderr: "pipe" }));
+    await mcp.connect(new StdioClientTransport({ command: app.pkg.mcp.command, args: app.pkg.mcp.args, env, stderr: "pipe" }));
     const out: Record<string, string> = {};
     try {
       for (const [tool, args] of calls) {
@@ -213,8 +211,8 @@ async function exportsOf(app: Running) {
 
 /** `jav handoff` empaquetado sin JAV_PRIVATE_DIR: debe llegar a la instancia de su propio canal (no «Abre Jav Design»). */
 function handoffOf(app: Running): string {
-  const r = spawnSync(app.exe, [join(app.resources, "server", "handoff.mjs"), "reference", "00000000-0000-4000-8000-000000000000", "100"], {
-    env: { HOME, PATH: process.env.PATH ?? "/usr/bin:/bin", ELECTRON_RUN_AS_NODE: "1" }, cwd: tmp, encoding: "utf8", timeout: 30_000,
+  const r = spawnSync(app.pkg.handoff.command, [...app.pkg.handoff.args, "reference", "00000000-0000-4000-8000-000000000000", "100"], {
+    env: { HOME, PATH: process.env.PATH ?? "/usr/bin:/bin", ...app.pkg.handoff.env }, cwd: tmp, encoding: "utf8", timeout: 30_000,
   });
   return `${r.status}: ${(r.stdout + r.stderr).trim().slice(0, 200)}`;
 }

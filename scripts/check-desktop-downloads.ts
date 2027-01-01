@@ -1,7 +1,10 @@
 /**
  * Descargas del editor en la app de escritorio real, sin ventana (manual, nunca en CI):
  *   npx tsx scripts/check-desktop-downloads.ts [--skip-build]
+ *   npx tsx scripts/check-desktop-downloads.ts --app <ruta> [--channel nightly] [--backend node|bun|bun-embedded] [--out carpeta]
  *
+ * Con `--app` prueba el artefacto empaquetado elegido (identidad, canal y backend comprobados en su manifiesto) con la
+ * ventana visible, porque el paquete no admite `JAV_SMOKE_HIDDEN`; no compila nada.
  * Lanza `electron .` (`build/desktop/main.cjs` + `dist/`) con documentos, `userData`, privados, fuentes y descargas en
  * una carpeta temporal, llavero simulado, `JAV_SMOKE_HIDDEN=1` (ventana oculta y sin icono en el Dock, solo con
  * `JAV_ALLOW_DEBUG=1` y sin empaquetar) y `JAV_SMOKE_DOWNLOAD_DIR` para que `guardDownloads` guarde sin diálogo.
@@ -11,6 +14,7 @@
  */
 import assert from "node:assert/strict";
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
+import { realpathSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { createServer } from "node:net";
@@ -19,11 +23,20 @@ import { join, resolve } from "node:path";
 import WebSocket from "ws";
 import type { DesktopStartup } from "../desktop/startup.ts";
 import { assertSafePorts } from "./safePorts.ts";
+import { nativeSmokeArgs } from "./desktop-smoke-args.ts";
+import { expectationFromArgs, packagePaths, selectPackage } from "./desktopPackage.ts";
 
 const ROOT = resolve(import.meta.dirname, "..");
-const OUT = join(ROOT, ".factory", "desktop-downloads");
+const argv = process.argv.slice(2);
+const opt = (name: string) => { const i = argv.indexOf(`--${name}`); return i >= 0 ? argv[i + 1] : undefined; };
+const OUT = resolve(opt("out") ?? join(ROOT, ".factory", "desktop-downloads"));
 const ELECTRON = createRequire(import.meta.url)("electron") as unknown as string;
-const skipBuild = process.argv.includes("--skip-build");
+const appArg = opt("app");
+const packaged = appArg === undefined ? undefined : (() => {
+  const expect = expectationFromArgs(argv);
+  return selectPackage(packagePaths(ROOT, expect.channel ?? "production", appArg), expect);
+})();
+const skipBuild = packaged !== undefined || argv.includes("--skip-build");
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const freePort = () => new Promise<number>((r, reject) => {
@@ -106,7 +119,12 @@ const clickControl = (label: string, scope = "document") => `(() => {
 
 interface Case { name: string; ok: boolean; file?: string; bytes?: number; detail?: string; ms?: number }
 const cases: Case[] = [];
-const report: Record<string, unknown> = { startedAt: new Date().toISOString(), electron: ELECTRON, hidden: true, cases };
+const report: Record<string, unknown> = {
+  startedAt: new Date().toISOString(), cases, hidden: packaged === undefined,
+  ...(packaged
+    ? { package: { exe: packaged.exe, channel: packaged.channel, backend: packaged.backend, buildId: packaged.manifest.buildId, commit: packaged.manifest.commit, electron: packaged.manifest.electron } }
+    : { electron: ELECTRON }),
+};
 
 await mkdir(OUT, { recursive: true });
 const tmp = await mkdtemp(join(tmpdir(), "jav-desktop-downloads-"));
@@ -170,10 +188,12 @@ try {
     ...process.env, HOME: dirs.home, JAV_PORT: String(port), JAV_USER_DATA_DIR: dirs.userData, JAV_DOCS_DIR: dirs.docs,
     JAV_PRIVATE_DIR: dirs.private, JAV_SKILLS_DIR: dirs.skills, JAV_MODELS_DIR: dirs.models, JAV_FONTS_CACHE_DIR: dirs.fonts,
     JAV_FONTS_OFFLINE: "1", JAV_SPAWN: "0", JAV_STARTUP_REPORT: startupFile, JAV_SMOKE_DOWNLOAD_DIR: dirs.downloads,
-    JAV_ALLOW_DEBUG: "1", JAV_SMOKE_HIDDEN: "1",
+    JAV_ALLOW_DEBUG: "1", ...(packaged ? { JAV_REUSE: "0" } : { JAV_SMOKE_HIDDEN: "1" }),
   };
-  delete env.ELECTRON_RUN_AS_NODE;
-  app = spawn(ELECTRON, [ROOT, `--remote-debugging-port=${cdpPort}`, "--use-mock-keychain"], { cwd: ROOT, env, stdio: ["ignore", "pipe", "pipe"], detached: true });
+  for (const key of ["ELECTRON_RUN_AS_NODE", "JAV_DIST_DIR", "JAV_MCP_BUNDLE", "NODE_OPTIONS", "JAV_DEV"]) delete env[key];
+  app = packaged
+    ? spawn(packaged.exe, nativeSmokeArgs("mac", cdpPort), { cwd: tmp, env, stdio: ["ignore", "pipe", "pipe"], detached: true })
+    : spawn(ELECTRON, [ROOT, `--remote-debugging-port=${cdpPort}`, "--use-mock-keychain"], { cwd: ROOT, env, stdio: ["ignore", "pipe", "pipe"], detached: true });
   app.stdout?.on("data", (d) => (output += String(d)));
   app.stderr?.on("data", (d) => (output += String(d)));
 
@@ -184,6 +204,12 @@ try {
   }, 60_000);
   report.startup = { port: startup.port, serverPid: startup.serverPid, desktopPid: startup.desktopPid };
   assert.equal(startup.port, port, "el servidor arrancó en otro puerto");
+  if (packaged) {
+    // La descarga debe salir del servidor del paquete elegido, no de otro proceso que escuche en el puerto.
+    assert.ok(startup.serverPid, "el arranque no informó del servidor");
+    const comm = execFileSync("ps", ["-o", "comm=", "-p", String(startup.serverPid)], { encoding: "utf8" }).trim();
+    assert.equal(realpathSync(comm), realpathSync(packaged.server.command), `servidor inesperado: ${comm}`);
+  }
 
   const rpc = async <T>(method: string, params: Record<string, unknown> = {}) => {
     const res = await fetch(`${origin}/api/rpc`, { method: "POST", headers: { "content-type": "application/json", "x-jav-client": "smoke" }, body: JSON.stringify({ method, params }), signal: AbortSignal.timeout(30_000) });
@@ -204,7 +230,7 @@ try {
   await editor.send("Page.enable");
   await editor.send("Page.navigate", { url: `${origin}/?view=editor` });
   await until("documento en el lienzo", () => editor!.eval<boolean>(`!!document.querySelector('[data-jav-id="dl-text"]')`), 30_000);
-  await check("sin ventana: la app no tiene ventanas en pantalla", async () => {
+  await check(packaged ? "paquete: una ventana visible del editor" : "sin ventana: la app no tiene ventanas en pantalla", async () => {
     // `document.visibilityState` dice «visible» aunque la ventana nunca se muestre: se pregunta al gestor de ventanas.
     const probe = join(tmp, "onscreen.swift");
     await writeFile(probe, [
@@ -214,8 +240,8 @@ try {
       "print(list.filter { ($0[kCGWindowOwnerPID as String] as? Int32) == pid && (($0[kCGWindowLayer as String] as? Int) ?? 0) == 0 }.count)",
     ].join("\n"));
     const count = Number(execFileSync("swift", [probe, String(startup.desktopPid)], { encoding: "utf8", timeout: 60_000 }).trim());
-    assert.equal(count, 0, `${count} ventanas de Jav en pantalla`);
-    return { detail: "0 ventanas en pantalla (CGWindowList)" };
+    assert.equal(count, packaged ? 1 : 0, `${count} ventanas de Jav en pantalla`);
+    return { detail: `${count} ventanas en pantalla (CGWindowList)` };
   });
   const pageId = await editor.eval<string>(`document.querySelector('[role="listbox"][aria-label="Páginas"] [aria-selected="true"]')?.getAttribute("data-page-id") ?? ""`);
   const escape = () => editor!.eval(`(document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true })), document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);

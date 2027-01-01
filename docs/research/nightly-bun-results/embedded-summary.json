@@ -1,0 +1,860 @@
+{
+  "config": {
+    "commit": "6cf0c6eb5ffa97ca28c0acace871c9cbcdb1232f",
+    "bun": {
+      "path": "bun",
+      "version": "1.5.0"
+    },
+    "compression": "/usr/bin/gzip -9 -n -c",
+    "arms": [
+      {
+        "name": "node",
+        "binary": "<workspace>/.factory/electrobun-baseline/4885001c9e343cbb3a9a2af99270fe3f4c84e01a/Jav Design Nightly.app/Contents/MacOS/Jav Design Nightly",
+        "serverDir": "<workspace>/.factory/electrobun-baseline/4885001c9e343cbb3a9a2af99270fe3f4c84e01a/Jav Design Nightly.app/Contents/Resources/server",
+        "node": true,
+        "flags": [
+          "ELECTRON_RUN_AS_NODE=1"
+        ],
+        "bytes": 33936,
+        "gzipBytes": 1508,
+        "sha256": "d18fae47ded520921b53adfad9db31fcee1a77d7a2d57b762264b5bbbafd48ee"
+      },
+      {
+        "name": "compile",
+        "binary": "<workspace>/.factory/nightly-bun-bytecode/compile/server/jav-backend",
+        "serverDir": "<workspace>/.factory/nightly-bun-bytecode/compile/server",
+        "node": false,
+        "flags": [
+          "build",
+          "<workspace>/.factory/nightly-bun-bytecode/jav-backend.ts",
+          "--compile",
+          "--target=bun",
+          "--define",
+          "JAV_BACKEND_ENTRY=true",
+          "--no-compile-autoload-dotenv",
+          "--no-compile-autoload-bunfig",
+          "--no-compile-autoload-tsconfig",
+          "--no-compile-autoload-package-json",
+          "--outfile",
+          "<workspace>/.factory/nightly-bun-bytecode/compile/server/jav-backend"
+        ],
+        "bytes": 139496658,
+        "gzipBytes": 68603561,
+        "sha256": "5fec2beb06c6cf964916759e53e8b8046907b912525c1ed3c57fa3174641bf09"
+      },
+      {
+        "name": "embedded-bytecode",
+        "binary": "<workspace>/.factory/nightly-bun-embedded/embedded-bytecode/server/jav-backend",
+        "serverDir": "<workspace>/.factory/nightly-bun-embedded/embedded-bytecode/server",
+        "node": false,
+        "flags": [
+          "build",
+          "<workspace>/.factory/nightly-bun-embedded/source/entry.mjs",
+          "<workspace>/.factory/nightly-bun-embedded/source/serializer-worker.mjs",
+          "<workspace>/.factory/nightly-bun-embedded/source/registry-worker.mjs",
+          "<workspace>/.factory/nightly-bun-embedded/source/watchdog-worker.mjs",
+          "<workspace>/.factory/nightly-bun-embedded/source/webSnapshotWorker.mjs",
+          "--compile",
+          "--minify",
+          "--format=esm",
+          "--target=bun",
+          "--external",
+          "@libsql/*",
+          "--external",
+          "esbuild",
+          "--external",
+          "esbuild-wasm",
+          "--external",
+          "bufferutil",
+          "--external",
+          "utf-8-validate",
+          "--no-compile-autoload-dotenv",
+          "--no-compile-autoload-bunfig",
+          "--no-compile-autoload-tsconfig",
+          "--no-compile-autoload-package-json",
+          "--bytecode",
+          "--outfile",
+          "<workspace>/.factory/nightly-bun-embedded/embedded-bytecode/server/jav-backend"
+        ],
+        "bytes": 186671442,
+        "gzipBytes": 87858604,
+        "sha256": "826f53540c346a768d00f5a16eef82789afab4ff72cb58a6efa4d0c61508521c"
+      },
+      {
+        "name": "embedded",
+        "binary": "<workspace>/.factory/nightly-bun-embedded/embedded/server/jav-backend",
+        "serverDir": "<workspace>/.factory/nightly-bun-embedded/embedded/server",
+        "node": false,
+        "flags": [
+          "build",
+          "<workspace>/.factory/nightly-bun-embedded/source/entry.mjs",
+          "<workspace>/.factory/nightly-bun-embedded/source/serializer-worker.mjs",
+          "<workspace>/.factory/nightly-bun-embedded/source/registry-worker.mjs",
+          "<workspace>/.factory/nightly-bun-embedded/source/watchdog-worker.mjs",
+          "<workspace>/.factory/nightly-bun-embedded/source/webSnapshotWorker.mjs",
+          "--compile",
+          "--minify",
+          "--format=esm",
+          "--target=bun",
+          "--external",
+          "@libsql/*",
+          "--external",
+          "esbuild",
+          "--external",
+          "esbuild-wasm",
+          "--external",
+          "bufferutil",
+          "--external",
+          "utf-8-validate",
+          "--no-compile-autoload-dotenv",
+          "--no-compile-autoload-bunfig",
+          "--no-compile-autoload-tsconfig",
+          "--no-compile-autoload-package-json",
+          "--outfile",
+          "<workspace>/.factory/nightly-bun-embedded/embedded/server/jav-backend"
+        ],
+        "bytes": 157395666,
+        "gzipBytes": 74188233,
+        "sha256": "2cd5619c666255b751352bdb4d9d05d38ee819984567fdf4674f44890e8f7317"
+      }
+    ],
+    "adaptations": [
+      "physical resource URLs",
+      "eval/data URL workers extracted as explicit compiled entrypoints",
+      "static mode imports"
+    ],
+    "originalPayloadHashes": {
+      "server.mjs": "e5950ccefccc1d3b50ddc798e5f978046a3fbeaca39725f0bd821094d2d522b2",
+      "mcp.mjs": "84b16710f927a315aa3a93540266a50519df24745de8af3446968ceee452dcdc",
+      "workerHost.mjs": "1a3aed5d9ed9893de582a0e231747fc6799e20f667a60d14a6af7a77583dd871",
+      "webSnapshotWorker.mjs": "00262dabab302cf6ebe6bda1491e637676b6d08267deb71da459a9858027a8b3"
+    }
+  },
+  "settleMs": 2000,
+  "idleMs": 2000,
+  "clients": 1,
+  "cells": [
+    {
+      "arm": "node",
+      "mode": "mcp",
+      "n": 10,
+      "metrics": {
+        "readyMs": {
+          "n": 10,
+          "median": 109.391896000001,
+          "min": 104.30983300000662,
+          "max": 113.6136669999687
+        },
+        "cpuToReadySeconds": {
+          "n": 10,
+          "median": 0.12034887450000001,
+          "min": 0.11605975,
+          "max": 0.124084082
+        },
+        "cpuReadyReadDelayMs": {
+          "n": 10,
+          "median": 20.265291499999876,
+          "min": 16.996500000008382,
+          "max": 21.757792000018526
+        },
+        "rssMiB": {
+          "n": 10,
+          "median": 107.015625,
+          "min": 106.96875,
+          "max": 107.046875
+        },
+        "footprintMiB": {
+          "n": 10,
+          "median": 38.88399124145508,
+          "min": 38.86051940917969,
+          "max": 38.938690185546875
+        },
+        "idleCpuSeconds": {
+          "n": 10,
+          "median": 0,
+          "min": 0,
+          "max": 0
+        },
+        "cumulativeCpuSeconds": {
+          "n": 10,
+          "median": 0.12034887450000001,
+          "min": 0.11605975,
+          "max": 0.124084082
+        },
+        "idleWindowMs": {
+          "n": 10,
+          "median": 1916.5,
+          "min": 1911,
+          "max": 1934
+        }
+      }
+    },
+    {
+      "arm": "node",
+      "mode": "server",
+      "n": 10,
+      "metrics": {
+        "readyMs": {
+          "n": 10,
+          "median": 200.8388545000198,
+          "min": 196.89708300001803,
+          "max": 206.64691599999787
+        },
+        "cpuToReadySeconds": {
+          "n": 10,
+          "median": 0.22976918699999999,
+          "min": 0.226986708,
+          "max": 0.234034416
+        },
+        "cpuReadyReadDelayMs": {
+          "n": 10,
+          "median": 16.92768750000687,
+          "min": 16.648583999980474,
+          "max": 20.115875000003143
+        },
+        "rssMiB": {
+          "n": 10,
+          "median": 135.6640625,
+          "min": 135.625,
+          "max": 135.6875
+        },
+        "footprintMiB": {
+          "n": 10,
+          "median": 63.54814529418945,
+          "min": 63.51683807373047,
+          "max": 63.57940673828125
+        },
+        "idleCpuSeconds": {
+          "n": 10,
+          "median": 0,
+          "min": 0,
+          "max": 0
+        },
+        "cumulativeCpuSeconds": {
+          "n": 10,
+          "median": 0.230432166,
+          "min": 0.227679083,
+          "max": 0.23508025
+        },
+        "idleWindowMs": {
+          "n": 10,
+          "median": 1922.5,
+          "min": 1913,
+          "max": 1936
+        },
+        "saveAckMs": {
+          "n": 10,
+          "median": 18.683979499997804,
+          "min": 12.503750000003492,
+          "max": 21.21441699998104
+        },
+        "saveMs": {
+          "n": 10,
+          "median": 328.9659999999931,
+          "min": 310.0735830000049,
+          "max": 343.3984579999815
+        }
+      }
+    },
+    {
+      "arm": "compile",
+      "mode": "mcp",
+      "n": 10,
+      "metrics": {
+        "readyMs": {
+          "n": 10,
+          "median": 96.78531249999651,
+          "min": 87.81908400001703,
+          "max": 102.00250000000233
+        },
+        "cpuToReadySeconds": {
+          "n": 10,
+          "median": 0.12100337450000001,
+          "min": 0.111607249,
+          "max": 0.133901416
+        },
+        "cpuReadyReadDelayMs": {
+          "n": 10,
+          "median": 19.965312500004075,
+          "min": 16.607208000001265,
+          "max": 25.837459000002127
+        },
+        "rssMiB": {
+          "n": 10,
+          "median": 73.28125,
+          "min": 72.9375,
+          "max": 73.8125
+        },
+        "footprintMiB": {
+          "n": 10,
+          "median": 40.93819808959961,
+          "min": 40.68816375732422,
+          "max": 41.53193664550781
+        },
+        "idleCpuSeconds": {
+          "n": 10,
+          "median": 0.002401833000000006,
+          "min": 0.0018542500000000017,
+          "max": 0.0029042080000000192
+        },
+        "cumulativeCpuSeconds": {
+          "n": 10,
+          "median": 0.1381202705,
+          "min": 0.122668707,
+          "max": 0.143896041
+        },
+        "idleWindowMs": {
+          "n": 10,
+          "median": 1916.5,
+          "min": 1910,
+          "max": 1933
+        }
+      }
+    },
+    {
+      "arm": "compile",
+      "mode": "server",
+      "n": 10,
+      "metrics": {
+        "readyMs": {
+          "n": 10,
+          "median": 249.47706200001994,
+          "min": 246.08579199999804,
+          "max": 279.3684579999972
+        },
+        "cpuToReadySeconds": {
+          "n": 10,
+          "median": 0.2943556035,
+          "min": 0.289637332,
+          "max": 0.336476166
+        },
+        "cpuReadyReadDelayMs": {
+          "n": 10,
+          "median": 17.05575049998879,
+          "min": 16.68437500001164,
+          "max": 19.651500000007218
+        },
+        "rssMiB": {
+          "n": 10,
+          "median": 149.203125,
+          "min": 147.171875,
+          "max": 153.25
+        },
+        "footprintMiB": {
+          "n": 10,
+          "median": 67.81328964233398,
+          "min": 64.2351303100586,
+          "max": 70.6570053100586
+        },
+        "idleCpuSeconds": {
+          "n": 10,
+          "median": 0.002927021000000002,
+          "min": 0.002548583999999965,
+          "max": 0.0037418750000000056
+        },
+        "cumulativeCpuSeconds": {
+          "n": 10,
+          "median": 0.3102481035,
+          "min": 0.304025,
+          "max": 0.349122583
+        },
+        "idleWindowMs": {
+          "n": 10,
+          "median": 1908.5,
+          "min": 1900,
+          "max": 1939
+        },
+        "saveAckMs": {
+          "n": 10,
+          "median": 17.407583500011242,
+          "min": 11.63695800001733,
+          "max": 18.447374999988824
+        },
+        "saveMs": {
+          "n": 10,
+          "median": 284.59720849999576,
+          "min": 271.6916659999988,
+          "max": 289.3856659999874
+        }
+      }
+    },
+    {
+      "arm": "embedded-bytecode",
+      "mode": "mcp",
+      "n": 10,
+      "metrics": {
+        "readyMs": {
+          "n": 10,
+          "median": 35.82760449999478,
+          "min": 31.875291000003926,
+          "max": 38.697792000020854
+        },
+        "cpuToReadySeconds": {
+          "n": 10,
+          "median": 0.0523809365,
+          "min": 0.046831499,
+          "max": 0.056035582
+        },
+        "cpuReadyReadDelayMs": {
+          "n": 10,
+          "median": 21.811312999998336,
+          "min": 16.299041999998735,
+          "max": 25.165458000003127
+        },
+        "rssMiB": {
+          "n": 10,
+          "median": 62.1796875,
+          "min": 61.7734375,
+          "max": 62.5078125
+        },
+        "footprintMiB": {
+          "n": 10,
+          "median": 32.59444808959961,
+          "min": 32.344459533691406,
+          "max": 32.875709533691406
+        },
+        "idleCpuSeconds": {
+          "n": 10,
+          "median": 0.0021782085000000007,
+          "min": 0.0015579569999999987,
+          "max": 0.002569249999999995
+        },
+        "cumulativeCpuSeconds": {
+          "n": 10,
+          "median": 0.08309902,
+          "min": 0.060579166,
+          "max": 0.099015583
+        },
+        "idleWindowMs": {
+          "n": 10,
+          "median": 1925.5,
+          "min": 1910,
+          "max": 1936
+        }
+      }
+    },
+    {
+      "arm": "embedded-bytecode",
+      "mode": "server",
+      "n": 10,
+      "metrics": {
+        "readyMs": {
+          "n": 10,
+          "median": 71.24833349999972,
+          "min": 67.46183300000848,
+          "max": 80.52170800001477
+        },
+        "cpuToReadySeconds": {
+          "n": 10,
+          "median": 0.119774499,
+          "min": 0.118238916,
+          "max": 0.137520791
+        },
+        "cpuReadyReadDelayMs": {
+          "n": 10,
+          "median": 17.089167000005546,
+          "min": 15.975709000020288,
+          "max": 20.958708999998635
+        },
+        "rssMiB": {
+          "n": 10,
+          "median": 92.859375,
+          "min": 92.25,
+          "max": 93.59375
+        },
+        "footprintMiB": {
+          "n": 10,
+          "median": 53.35232925415039,
+          "min": 52.922630310058594,
+          "max": 53.875732421875
+        },
+        "idleCpuSeconds": {
+          "n": 10,
+          "median": 0.0029291664999999967,
+          "min": 0.002164124999999989,
+          "max": 0.004771249999999977
+        },
+        "cumulativeCpuSeconds": {
+          "n": 10,
+          "median": 0.1374672495,
+          "min": 0.12925675,
+          "max": 0.152237666
+        },
+        "idleWindowMs": {
+          "n": 10,
+          "median": 1914,
+          "min": 1902,
+          "max": 1937
+        },
+        "saveAckMs": {
+          "n": 10,
+          "median": 10.874104000009538,
+          "min": 6.908750000002328,
+          "max": 13.015875000011874
+        },
+        "saveMs": {
+          "n": 10,
+          "median": 277.59262500001205,
+          "min": 263.40916599999764,
+          "max": 282.5298330000078
+        }
+      }
+    },
+    {
+      "arm": "embedded",
+      "mode": "mcp",
+      "n": 10,
+      "metrics": {
+        "readyMs": {
+          "n": 10,
+          "median": 148.70327100000213,
+          "min": 139.19170900000609,
+          "max": 159.8020830000023
+        },
+        "cpuToReadySeconds": {
+          "n": 10,
+          "median": 0.169667895,
+          "min": 0.1613715,
+          "max": 0.186353999
+        },
+        "cpuReadyReadDelayMs": {
+          "n": 10,
+          "median": 19.48143750001327,
+          "min": 16.0774579999852,
+          "max": 20.617500000007567
+        },
+        "rssMiB": {
+          "n": 10,
+          "median": 80.3046875,
+          "min": 79.5,
+          "max": 80.703125
+        },
+        "footprintMiB": {
+          "n": 10,
+          "median": 39.492897033691406,
+          "min": 39.14131164550781,
+          "max": 39.86006164550781
+        },
+        "idleCpuSeconds": {
+          "n": 10,
+          "median": 0.0023409989999999964,
+          "min": 0.001963791999999992,
+          "max": 0.0031525000000000025
+        },
+        "cumulativeCpuSeconds": {
+          "n": 10,
+          "median": 0.2192010205,
+          "min": 0.203787166,
+          "max": 0.240810666
+        },
+        "idleWindowMs": {
+          "n": 10,
+          "median": 1920.5,
+          "min": 1912,
+          "max": 1928
+        }
+      }
+    },
+    {
+      "arm": "embedded",
+      "mode": "server",
+      "n": 10,
+      "metrics": {
+        "readyMs": {
+          "n": 10,
+          "median": 203.71983299998828,
+          "min": 198.65754200000083,
+          "max": 206.96987499998068
+        },
+        "cpuToReadySeconds": {
+          "n": 10,
+          "median": 0.24893506199999998,
+          "min": 0.243933624,
+          "max": 0.256777874
+        },
+        "cpuReadyReadDelayMs": {
+          "n": 10,
+          "median": 16.576854000013554,
+          "min": 16.39108299999498,
+          "max": 19.75
+        },
+        "rssMiB": {
+          "n": 10,
+          "median": 110.1953125,
+          "min": 109.96875,
+          "max": 111.453125
+        },
+        "footprintMiB": {
+          "n": 10,
+          "median": 61.8523063659668,
+          "min": 61.51640319824219,
+          "max": 62.71952819824219
+        },
+        "idleCpuSeconds": {
+          "n": 10,
+          "median": 0.0030485415000000016,
+          "min": 0.0025759579999999893,
+          "max": 0.003574666999999976
+        },
+        "cumulativeCpuSeconds": {
+          "n": 10,
+          "median": 0.263881583,
+          "min": 0.261029749,
+          "max": 0.272065666
+        },
+        "idleWindowMs": {
+          "n": 10,
+          "median": 1922,
+          "min": 1909,
+          "max": 1934
+        },
+        "saveAckMs": {
+          "n": 10,
+          "median": 17.580187500017928,
+          "min": 13.421958999999333,
+          "max": 20.119707999983802
+        },
+        "saveMs": {
+          "n": 10,
+          "median": 283.71966650002287,
+          "min": 271.1540419999801,
+          "max": 292.9955829999526
+        }
+      }
+    }
+  ],
+  "coldish": [
+    {
+      "arm": "node",
+      "mode": "mcp",
+      "round": 0,
+      "valid": true,
+      "metrics": {
+        "readyMs": 380.460208,
+        "cpuToReadySeconds": 0.126583499,
+        "cpuReadyReadDelayMs": 45.76187500000003,
+        "rssMiB": 107.03125,
+        "footprintMiB": 38.985565185546875,
+        "idleCpuSeconds": 0,
+        "cumulativeCpuSeconds": 0.126583499,
+        "idleWindowMs": 1994
+      },
+      "descendants": [
+        {
+          "pid": 99350,
+          "startUs": 1798768800595897
+        }
+      ],
+      "leftovers": 0,
+      "stderr": "[jav-mcp] listo (agente: Jav Agent, servidor: http://127.0.0.1:55111)\n",
+      "root": {
+        "pid": 99350,
+        "startUs": 1798768800595897
+      }
+    },
+    {
+      "arm": "compile",
+      "mode": "mcp",
+      "round": 0,
+      "valid": true,
+      "metrics": {
+        "readyMs": 1122.0930419999995,
+        "cpuToReadySeconds": 0.201671333,
+        "cpuReadyReadDelayMs": 35.02045799999996,
+        "rssMiB": 80.015625,
+        "footprintMiB": 47.12568664550781,
+        "idleCpuSeconds": 0.0015590830000000166,
+        "cumulativeCpuSeconds": 0.207912541,
+        "idleWindowMs": 2036
+      },
+      "descendants": [
+        {
+          "pid": 99473,
+          "startUs": 1798768805368237
+        }
+      ],
+      "leftovers": 0,
+      "stderr": "[jav-mcp] listo (agente: Jav Agent, servidor: http://127.0.0.1:55149)\n",
+      "root": {
+        "pid": 99473,
+        "startUs": 1798768805368237
+      }
+    },
+    {
+      "arm": "embedded-bytecode",
+      "mode": "mcp",
+      "round": 0,
+      "valid": true,
+      "metrics": {
+        "readyMs": 1371.966375,
+        "cpuToReadySeconds": 0.101569166,
+        "cpuReadyReadDelayMs": 36.88995799999975,
+        "rssMiB": 61.40625,
+        "footprintMiB": 31.063209533691406,
+        "idleCpuSeconds": 0.0027752919999999986,
+        "cumulativeCpuSeconds": 0.120742291,
+        "idleWindowMs": 1962
+      },
+      "descendants": [
+        {
+          "pid": 99516,
+          "startUs": 1798768810782090
+        }
+      ],
+      "leftovers": 0,
+      "stderr": "[jav-mcp] listo (agente: Jav Agent, servidor: http://127.0.0.1:55412)\n",
+      "root": {
+        "pid": 99516,
+        "startUs": 1798768810782090
+      }
+    },
+    {
+      "arm": "embedded",
+      "mode": "mcp",
+      "round": 0,
+      "valid": true,
+      "metrics": {
+        "readyMs": 1337.2039999999997,
+        "cpuToReadySeconds": 0.268679041,
+        "cpuReadyReadDelayMs": 55.89795900000172,
+        "rssMiB": 80.578125,
+        "footprintMiB": 39.828834533691406,
+        "idleCpuSeconds": 0.001688875000000034,
+        "cumulativeCpuSeconds": 0.295396541,
+        "idleWindowMs": 1992
+      },
+      "descendants": [
+        {
+          "pid": 99656,
+          "startUs": 1798768816361407
+        }
+      ],
+      "leftovers": 0,
+      "stderr": "[jav-mcp] listo (agente: Jav Agent, servidor: http://127.0.0.1:55422)\n",
+      "root": {
+        "pid": 99656,
+        "startUs": 1798768816361407
+      }
+    },
+    {
+      "arm": "node",
+      "mode": "server",
+      "round": 0,
+      "valid": true,
+      "metrics": {
+        "readyMs": 819.1132499999985,
+        "cpuToReadySeconds": 0.388132916,
+        "cpuReadyReadDelayMs": 44.298249999999825,
+        "rssMiB": 135.4375,
+        "footprintMiB": 63.782508850097656,
+        "idleCpuSeconds": 0.0002963340000000092,
+        "cumulativeCpuSeconds": 0.388898375,
+        "idleWindowMs": 1972,
+        "saveAckMs": 24.1304999999993,
+        "saveMs": 345.1919999999991
+      },
+      "descendants": [
+        {
+          "pid": 99731,
+          "startUs": 1798768822060365
+        }
+      ],
+      "leftovers": 0,
+      "stderr": "",
+      "root": {
+        "pid": 99731,
+        "startUs": 1798768822060365
+      }
+    },
+    {
+      "arm": "compile",
+      "mode": "server",
+      "round": 0,
+      "valid": true,
+      "metrics": {
+        "readyMs": 1471.783792000002,
+        "cpuToReadySeconds": 0.497778416,
+        "cpuReadyReadDelayMs": 50.46049999999741,
+        "rssMiB": 155.109375,
+        "footprintMiB": 75.625732421875,
+        "idleCpuSeconds": 0.00250804299999996,
+        "cumulativeCpuSeconds": 0.508107875,
+        "idleWindowMs": 1926,
+        "saveAckMs": 12.04158300000563,
+        "saveMs": 275.4337080000041
+      },
+      "descendants": [
+        {
+          "pid": 99752,
+          "startUs": 1798768827543509
+        }
+      ],
+      "leftovers": 0,
+      "stderr": "",
+      "root": {
+        "pid": 99752,
+        "startUs": 1798768827543509
+      }
+    },
+    {
+      "arm": "embedded-bytecode",
+      "mode": "server",
+      "round": 0,
+      "valid": true,
+      "metrics": {
+        "readyMs": 1371.6589999999997,
+        "cpuToReadySeconds": 0.161986749,
+        "cpuReadyReadDelayMs": 21.17820799999754,
+        "rssMiB": 99.734375,
+        "footprintMiB": 59.282005310058594,
+        "idleCpuSeconds": 0.002714042,
+        "cumulativeCpuSeconds": 0.170408124,
+        "idleWindowMs": 1936,
+        "saveAckMs": 8.539209000002302,
+        "saveMs": 266.2582089999996
+      },
+      "descendants": [
+        {
+          "pid": 99770,
+          "startUs": 1798768833471902
+        }
+      ],
+      "leftovers": 0,
+      "stderr": "",
+      "root": {
+        "pid": 99770,
+        "startUs": 1798768833471902
+      }
+    },
+    {
+      "arm": "embedded",
+      "mode": "server",
+      "round": 0,
+      "valid": true,
+      "metrics": {
+        "readyMs": 1331.9928329999966,
+        "cpuToReadySeconds": 0.298593375,
+        "cpuReadyReadDelayMs": 19.75224999999773,
+        "rssMiB": 117.515625,
+        "footprintMiB": 67.5788803100586,
+        "idleCpuSeconds": 0.002202707000000026,
+        "cumulativeCpuSeconds": 0.306313832,
+        "idleWindowMs": 1930,
+        "saveAckMs": 11.435624999998254,
+        "saveMs": 274.57783299999574
+      },
+      "descendants": [
+        {
+          "pid": 99778,
+          "startUs": 1798768839255671
+        }
+      ],
+      "leftovers": 0,
+      "stderr": "",
+      "root": {
+        "pid": 99778,
+        "startUs": 1798768839255671
+      }
+    }
+  ]
+}

@@ -1,3 +1,4 @@
+import { createLimitedWorker } from "../../../src/server/runtime/limitedWorker.ts";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -68,7 +69,8 @@ function fakePool(source: string, over: DecoderPoolOptions = {}): DecoderPoolOpt
     ...over,
     spawn(options) {
       spawned.options.push(options);
-      const w = new Worker(source, { ...options, eval: true });
+      // Con límites aplicados de verdad también en Bun (proceso anfitrión).
+      const w = createLimitedWorker(source, { ...options, eval: true, resourceLimits: options.resourceLimits ?? {} }) as unknown as Worker;
       spawned.workers.push(w);
       spawned.exited.push(new Promise((r) => w.once("exit", r)));
       return w;

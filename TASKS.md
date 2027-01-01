@@ -731,3 +731,7 @@ Integración verificada en `829f8479d7afbc5736a79c599918c5c222c143da`; estados y
 - [x] U14 · Presets de entrega. Entregado con alcance reducido. Commit `a0adc8e4`; PR 37.
 - [x] U15 · B1: encuadre del prototipo. Entregado. Commit `d0882f5e`; PR 19.
 - [x] U16 · B2: atribución del actor. Entregado. Commit `a67755a8`; PR 22.
+
+## Nightly · backend Bun (calificación local en curso)
+
+- [ ] Completar calificación y medidas del backend embebido de Nightly. Producto publicable en `2c21f081`, arnés probado en `e1615a9a`; historia original preservada solo localmente. MCP final n=10 por celda y paquetes macOS arm64 acreditados; serie relativa de app incompleta por obstrucciones variables y huecos de muestreo. Suite Node final 7.477 pasan/2 fallan/1 omitida, fallos contrastados con la base. Revisiones independientes completas; publicación de rama autorizada para CI, sin aprobación de integración. Ver `docs/research/nightly-bun-merged-qualification.md`. Windows/Linux configurados, no verificados.

@@ -17,9 +17,13 @@ export type ServerChannel = "production" | "nightly";
 
 const DATA_ROOT: Record<ServerChannel, string> = { production: ".jav-design", nightly: ".jav-design-nightly" };
 
-/** Canal del paquete al que pertenece `entry` (`…/Resources/server/x.mjs`), o `null` si no es un paquete. */
+/**
+ * Canal del paquete al que pertenece `entry` (`…/Resources/server/x.mjs`, o el ejecutable de Bun de Nightly:
+ * `…/Resources/server/jav-backend` de la fase B o `jav-mcp` de la fase A), o `null` si no es un paquete.
+ */
 export function packagedChannelOf(entry: string | undefined): ServerChannel | null {
-  if (!entry || !isAbsolute(entry) || !entry.endsWith(".mjs") || basename(dirname(entry)) !== "server") return null;
+  if (!entry || !isAbsolute(entry) || !(entry.endsWith(".mjs") || /^jav-(?:mcp|backend)(?:\.exe)?$/.test(basename(entry))) ||
+      basename(dirname(entry)) !== "server") return null;
   const file = join(dirname(entry), "..", "build-identity.json");
   let size: number;
   try {
@@ -37,10 +41,20 @@ export function packagedChannelOf(entry: string | undefined): ServerChannel | nu
   throw new Error(`Canal desconocido en ${file}.`);
 }
 
+/**
+ * Punto de entrada real. En un ejecutable de Bun `argv[1]` es virtual (`/$bunfs/root/…`, `B:\~BUN\…` en Windows):
+ * el archivo en disco es `execPath`. Con Node/Electron sigue siendo `argv[1]`.
+ */
+export function entryPoint(argv: readonly string[] = process.argv, execPath = process.execPath, bun = process.versions.bun): string | undefined {
+  const script = argv[1];
+  if (bun && script && (script.startsWith("/$bunfs/") || /^[A-Za-z]:[\\/]~BUN[\\/]/.test(script))) return execPath;
+  return script;
+}
+
 let cached: ServerChannel | undefined;
 /** Canal de este proceso (por su punto de entrada); producción fuera de un paquete. */
 export function runtimeChannel(): ServerChannel {
-  cached ??= packagedChannelOf(process.argv[1]) ?? "production";
+  cached ??= packagedChannelOf(entryPoint()) ?? "production";
   return cached;
 }
 

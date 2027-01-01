@@ -193,6 +193,27 @@ test("zstd: cubre bloques, literales y modos de secuencia del RFC 8878", () => {
     inspect(packed, k);
     same(zstdDecompress(packed, data.length), data);
   }
+  // El codificador del motor decide qué bloques emite (Bun no produce bloques RLE): un marco fijo, escrito a mano,
+  // cubre los bloques raw y RLE con independencia de él. Un segmento, tamaño 8: raw «abc» y RLE «x» × 5 (último).
+  const fixed = Uint8Array.of(0x28, 0xb5, 0x2f, 0xfd, 0x20, 8, 0x18, 0, 0, 0x61, 0x62, 0x63, 0x2b, 0, 0, 0x78);
+  inspect(fixed, k);
+  same(zstdDecompress(fixed, 8), new TextEncoder().encode("abcxxxxx"));
+  // Bloques comprimidos escritos a mano, también independientes del codificador (tamaño 23):
+  //  1. Literales Huffman de 1 flujo, pesos directos (símbolos 0 y 1 con 1 bit): 1 0 1 1.
+  //  2. Literales RLE: 2 × 3.
+  //  3. Literales Huffman con la tabla anterior reutilizada, 1 flujo: 0 1.
+  //  4. Literales raw «abcd» y una secuencia con los tres tipos en modo RLE (desplazamiento 1, copia de 3).
+  //  5. Literales raw «efgh» y una secuencia que repite las tres tablas anteriores.
+  const handmade = Uint8Array.of(
+    0x28, 0xb5, 0x2f, 0xfd, 0x20, 23,
+    0x3c, 0, 0, 0x42, 0xc0, 0x00, 0x80, 0x10, 0x1b, 0x00,
+    0x1c, 0, 0, 0x19, 0x02, 0x00,
+    0x2c, 0, 0, 0x23, 0x40, 0x00, 0x05, 0x00,
+    0x5c, 0, 0, 0x20, 0x61, 0x62, 0x63, 0x64, 0x01, 0x54, 0x04, 0x02, 0x00, 0x04,
+    0x45, 0, 0, 0x20, 0x65, 0x66, 0x67, 0x68, 0x01, 0xfc, 0x04,
+  );
+  inspect(handmade, k);
+  same(zstdDecompress(handmade, 23), Uint8Array.of(1, 0, 1, 1, 2, 2, 2, 0, 1, ...new TextEncoder().encode("abcddddefghhhh")));
   assert.deepEqual([...k.blocks].sort(), ["comprimido", "raw", "rle"]);
   assert.deepEqual([...k.literals].sort(), ["huffman-1", "huffman-4", "huffman-repetida-1", "huffman-repetida-4", "raw", "rle"]);
   assert.deepEqual([...k.huffWeights].sort(), ["directos", "fse"]);

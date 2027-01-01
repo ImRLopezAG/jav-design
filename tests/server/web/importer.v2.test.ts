@@ -374,6 +374,28 @@ test("v2 (bancos): sin reserva; el fallo es «demasiado compleja» y v1 no se ej
   assertCleaned(ok);
 });
 
+test("decodificador acotado fatal (backend Bun): memoria, reloj o canal terminan la importación sin v1", async () => {
+  for (const [reason, code] of [["workerMemory", "tooComplex"], ["workerTimeout", "tooComplex"], ["workerUnavailable", "crashed"]] as const) {
+    const ctx = setup({ snapshotFile: FORMULARIO }, { pool: fakePool({ plan: () => Promise.reject(new DecoderError(reason, null, true)) }) });
+    await assert.rejects(ctx.importer.capture({ url: `${base}/`, device: "desktop" }, {}), (e: unknown) => e instanceof WebImportError && e.code === code);
+    assert.equal(ctx.count("Runtime.evaluate", isExtract), 0, "v1 no se ejecuta");
+    assert.deepEqual(ctx.lines, [`[importar web] extractor v2 → fallo del decodificador acotado: ${reason}`]);
+    assertCleaned(ctx);
+  }
+});
+
+test("sin decodificador acotado disponible (Bun suelto) la importación se rechaza antes de lanzar Chrome", async () => {
+  const pool = fakePool({});
+  const ctx = setup({ snapshotFile: FORMULARIO }, { pool: { ...pool, jobs: pool.jobs, available: () => false } });
+  await assert.rejects(ctx.importer.capture({ url: `${base}/`, device: "desktop" }, {}), (e: unknown) => e instanceof WebImportError && e.code === "crashed");
+  assert.equal(ctx.started(), undefined, "Chrome no arrancó");
+  assert.equal(pool.jobs.length, 0);
+  // Con v1 explícito no hay decodificador y la importación sigue disponible.
+  const v1 = setup({}, { extractor: "v1", pool: { ...pool, jobs: pool.jobs, available: () => false } });
+  assert.equal(parseWebTree((await v1.importer.capture({ url: `${base}/`, device: "desktop" }, {})).tree).v, 1);
+  assertCleaned(v1);
+});
+
 // Enrutamiento: con v1 el importador entrega tal cual lo que devuelve `extractPage` (aquí, la respuesta prefabricada
 // del Chrome falso) sin pasar por v2. La compatibilidad del extractor v1 real está en `extract.compat.test.ts`.
 test("JAV_WEB_EXTRACTOR=v1: enruta a extractPage y entrega su respuesta sin tocar (sin hilo, sondeo ni snapshot)", async () => {

@@ -20,6 +20,8 @@ import { fileURLToPath } from "node:url";
 import { DESKTOP_MATRIX, desktopBuilderConfig, unpackedDir, type DesktopArch, type DesktopOs } from "./desktop-config.ts";
 import { hashTree, manifestChannel, readBuildManifest } from "./desktopBuild.ts";
 import { channelFromArgs, channelIdentity } from "../desktop/channel.ts";
+import { embeddedInventoryProblems } from "./bunBackend.ts";
+import { PACKAGED_BACKEND_BINARY } from "../src/server/mcpInstance.ts";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const args = process.argv.slice(2);
@@ -61,11 +63,19 @@ if (!targets.some(name => existsSync(join(ROOT, nativeDriver, name, "index.node"
   console.warn(`No se encontró libSQL para ${os}/${arch}. El índice de Inicio en ese destino usará memoria sin persistencia.`);
 }
 
-// `webSnapshotWorker.mjs` junto a `server.mjs`: sin él la captura web cae siempre a v1 (`workerUnavailable`, spec 066).
-for (const need of [join(ROOT, "dist", "index.html"), join(ROOT, BUILD, "main.cjs"), join(ROOT, BUILD, "server", "server.mjs"), join(ROOT, BUILD, "server", "webSnapshotWorker.mjs")]) {
+const identity = readBuildManifest(join(ROOT, BUILD, "build-identity.json"));
+// Con Node, `server.mjs` y `webSnapshotWorker.mjs` junto a él (sin el hilo la captura web cae siempre a v1,
+// `workerUnavailable`, spec 066). Con el backend embebido, el ejecutable y la excepción de decodificación.
+const embedded = identity.runtime?.embedded !== undefined;
+const backendFiles = embedded
+  ? [identity.runtime!.backendBinary!, identity.runtime!.decoder!.host, identity.runtime!.decoder!.worker]
+  : ["server/server.mjs", "server/webSnapshotWorker.mjs"];
+for (const need of [join(ROOT, "dist", "index.html"), join(ROOT, BUILD, "main.cjs"), ...backendFiles.map(file => join(ROOT, BUILD, file))]) {
   if (!existsSync(need)) throw new Error(`falta ${need}: ejecuta antes \`vite build\` y \`tsx scripts/build-desktop.ts --channel ${channel}\``);
 }
-const identity = readBuildManifest(join(ROOT, BUILD, "build-identity.json"));
+if ((identity.runtime?.server === "bun" || identity.runtime?.mcp === "bun") && cross) {
+  throw new Error("El backend de Bun solo se empaqueta para el host nativo. Usa --backend-runtime node para compilación cruzada.");
+}
 if (manifestChannel(identity) !== channel) throw new Error(`${BUILD} es del canal ${manifestChannel(identity)}, no de ${channel}.`);
 if (hashTree(join(ROOT, "dist")) !== identity.hashes.editor || hashTree(join(ROOT, BUILD, "server")) !== identity.hashes.server || hashTree(join(ROOT, BUILD, "main.cjs")) !== identity.hashes.main) {
   throw new Error("Los recursos cambiaron después del build. Ejecuta desktop:build de nuevo.");
@@ -83,10 +93,14 @@ await build({
 const out = join(ROOT, id.releaseDir, unpackedDir(os, arch));
 const resources = os === "mac" ? join(out, `${PRODUCT_NAME}.app`, "Contents", "Resources") : join(out, "resources");
 if (readBuildManifest(join(resources, "build-identity.json")).buildId !== identity.buildId || hashTree(join(resources, "editor")) !== identity.hashes.editor || hashTree(join(resources, "server")) !== identity.hashes.server ||
-  hashTree(join(ROOT, BUILD, "main.cjs")) !== identity.hashes.main || !extractFile(join(resources, "app.asar"), `${BUILD}/main.cjs`).equals(readFileSync(join(ROOT, BUILD, "main.cjs")))) {
+  hashTree(join(ROOT, BUILD, "main.cjs")) !== identity.hashes.main || !extractFile(join(resources, "app.asar"), join(BUILD, "main.cjs")).equals(readFileSync(join(ROOT, BUILD, "main.cjs")))) {
   throw new Error("Los recursos empaquetados no coinciden con la identidad del build.");
 }
-for (const file of ["webSnapshotWorker.mjs", "node_modules/esbuild-wasm/esbuild.wasm", "node_modules/esbuild-wasm/lib/browser.js", "node_modules/tailwindcss/package.json", "node_modules/tailwindcss/dist/lib.mjs", "registry-runtime.js", "registry-font.css", "registry-tailwind.css"]) {
+if (embedded) {
+  const problems = embeddedInventoryProblems(join(resources, "server"), PACKAGED_BACKEND_BINARY);
+  if (problems.length) throw new Error(`El paquete no tiene el inventario del backend embebido:\n${problems.join("\n")}`);
+}
+for (const file of ["webSnapshotWorker.mjs", ...(embedded ? ["decoderHost.cjs"] : []), "node_modules/esbuild-wasm/esbuild.wasm", "node_modules/esbuild-wasm/lib/browser.js", "node_modules/tailwindcss/package.json", "node_modules/tailwindcss/dist/lib.mjs", "registry-runtime.js", "registry-font.css", "registry-tailwind.css"]) {
   if (!existsSync(join(resources, "server", file))) throw new Error(`El paquete no contiene el runtime requerido: ${file}`);
 }
 if (os === "mac" && hostOs === "mac") {

@@ -11,9 +11,11 @@ import { compileRegistry, registryVirtualFiles } from '../../../src/server/regis
 import type { RegistryGraph } from '../../../src/core/registries/types.ts';
 import { realChrome } from '../../helpers/realChrome.ts';
 import { walk } from '../../../src/core/model/tree.ts';
+import { IS_BUN } from '../../../src/server/runtime/limitedWorker.ts';
 const graph=(content:string):RegistryGraph=>({roots:['https://example.com/card.json'],hash:'123',warnings:[],items:[{url:'https://example.com/card.json',hash:'123',dependencyHash:'456',dependencyUrls:[],item:{name:'card',type:'registry:ui',files:[{path:'ui/card.tsx',type:'registry:ui',content}]}}]});
 const { path: chromePath, skip: noChrome }=realChrome();
-test('la primera muestra de recursos espera al arranque del compilador', async t => {
+// En Bun no hay muestreo: memoria y CPU las aplica el proceso anfitrión (tests/server/runtime/limitedWorker.test.ts).
+test('la primera muestra de recursos espera al arranque del compilador', { skip: IS_BUN && 'Bun: límites del anfitrión, sin muestreo' }, async t => {
  const interval = globalThis.setInterval;
  let sampled = false;
  t.mock.method(globalThis, 'setInterval', (sample: () => void, ms: number) => {

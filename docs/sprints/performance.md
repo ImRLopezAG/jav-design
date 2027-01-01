@@ -426,3 +426,43 @@ Control adicional con el ejecutable de Chrome 158 directamente en `CHROME_PATH`,
 ## Paleta ⌘K diferida
 
 La paleta se carga aparte (`loadPalette` en `app/App.tsx`) y se precarga 1,5 s después de arrancar para respetar el tope del JS inicial. Sus atajos viven en `features/commands/paletteKeys.ts`, que sí es del arranque.
+
+
+## Nightly: Electron como vista y Bun como backend
+
+La selección del runtime se fija al construir, con `--backend-runtime node` como
+reserva explícita de Nightly. Producción mantiene Node. No hay fork de DocStore
+ni formato nuevo de documento. La distribución y el protocolo privado de apertura
+nativa están en `sprint-07-distribution.md`.
+
+La comparación se separa en dos bancos. `scripts/bench/nightly-bun/run.ts` compara
+apps con el mismo renderer mediante la contabilidad v7: raíz, descendientes y
+responsabilidad, con cotas de desconocidos. `mcpBench.ts` mide los PID y arranques
+exactos que lanzó, más sus descendientes, contra un servidor de prueba local; no
+necesita pantalla ni invalida por procesos ajenos. Hace diez corridas intercaladas
+por brazo con una y cinco conexiones, asentamiento fijo, RSS, huella física, CPU
+acumulada y latencia hasta initialize. Guardado y arranque de app se informan
+aparte. Contrato y limitaciones en `../research/nightly-bun-measurement-contract.md`.
+No afirmar una reducción global del 40 % ni sustituir resultados por calentamientos.
+
+Los workers ordinarios de Bun usan un proceso anfitrión con vigilancia RSS/CPU muestreada, que **no sustituye** un límite de asignación. El decoder de snapshots usa ahora un anfitrión de Electron con Worker V8 y límites fijos, un proceso por captura. La lectura fragmentada de sus tuberías reserva el cuerpo una sola vez y no concatena el snapshot acumulado. El protocolo y la excepción de runtime están descritos en `sprint-07-distribution.md`; una sonda del anfitrión aislado no acredita por sí sola el transporte del paquete.
+
+El modo `--mode current` del banco compara Node de reserva y Bun embebido de un mismo árbol limpio, con commit, fuentes, renderer y Electron idénticos. Añade arranques desde copias nuevas (`startup-fresh`), con identidad, firma y atributos registrados; no vacía cachés ni afirma arranque frío. El modo histórico conserva su contrato. Todos los bancos usan el directorio atómico `/tmp/jav-bench.lock`, su registro de dueño y el candado interior de v7; los lotes se detienen antes de 45 minutos y conservan su registro para reanudar.
+
+Preparar el editor con `npm run build` antes de los scripts parciales de empaquetado: `check-bundle.ts` usa una carpeta temporal y no actualiza `dist/`. El hash de editor de cada recibo debe coincidir con `hashTree("dist")`, además de coincidir entre brazos. La ronda posterior a `d6b20087` corrigió un renderer antiguo antes de repetir la calificación. Números finales MCP, regresión de CPU en reposo y bloqueo de las medidas de app: `../research/nightly-bun-merged-qualification.md`.
+
+La enmienda autorizada el 2027-01-01 añade `--focus emulated --window X,Y,ANCHOxALTO` solo al modo actual: activa la misma emulación CDP en ambos brazos y etiqueta sus resultados `focus emulated`, con contrato y huella separados. Exige pantalla desbloqueada, visibilidad, trabajo completo, rAF normal y geometría nativa de solo lectura que acredite la ventana propia entera en un monitor y sin otra ventana encima. Nunca toca SecurityAgent ni el bloqueo. Los resultados anteriores conservan su foco nativo; las comprobaciones funcionales que necesitan activación o teclado nativos quedan pendientes, no acreditadas por esta emulación. Véase la enmienda y sus límites en el contrato de medición.
+
+Medición local de B (macOS arm64, Bun 1.5.0): diez muestras MCP por brazo con una y cinco conexiones. Con una conexión, RSS mediana 122,30 → 75,08 MiB, huella física 44,27 → 42,99 MiB e inicialización 113,5 → 101 ms. La CPU total baja, pero la de la ventana asentada sube de 3,1 a 6,3 ms en cinco segundos. En la app, tres muestras por brazo/escenario: guardado a disco 325 → 285 ms e Inicio listo 873 → 892 ms. La huella nominal apenas cambia; las cotas superiores incompletas impiden un gate de recursos. El colector v7 fijado todavía rechaza desconocidos vivos/ilegibles tras dos relecturas, más estricto que la política pedida. Informe completo y rangos: `../research/nightly-bun-phase-b.md`; no hay afirmación del 40 % ni aprobación de B.
+
+Consulta acotada de bytecode (B/C/D siguen pausadas): `scripts/bench/nightly-bun/bytecode.ts` compara diez arranques intercalados por modo del Node empaquetado y tres despachadores Bun 1.5.0 del mismo `6cf0c6eb` (medido, minificado, minificado + bytecode ESM). Cuenta solo PID/arranque propios y descendientes, sin ventana; comprueba un guardado por RPC a disco. El binario medido no tenía bytecode. Los bundles externos del servidor y MCP no se precompilan con estas banderas. Resultados, rangos y límite del muestreo de CPU: `../research/nightly-bun-bytecode.md`. No cambia la aceptación pendiente de B.
+
+Experimento D/E con código real embebido: `scripts/bench/nightly-bun/embed.ts` adapta copias de los bundles medidos, con workers como entradas compiladas y recursos nativos externos. Diez muestras intercaladas: D (bytecode) baja Inicio del servidor de 200,84 ms (Node) a 71,25 ms, huella física de 63,55 a 53,35 MiB y RSS de 135,66 a 92,86 MiB. MCP: 109,39 → 35,83 ms. Es solo backend sin ventana. La primera ejecución de una copia nueva fue peor: D ≈1,37 s frente a Node 0,38/0,82 s (MCP/servidor), una muestra sin vaciar cachés. Bytecode ocupa 29,28 MB más que E sin bytecode; no acredita la app completa ni resuelve B. Cobertura, CPU, rangos y limitaciones: `../research/nightly-bun-embedded-bytecode.md`.
+
+La revisión final del banco eliminó la lectura del contenido de candados ajenos: si `/tmp/jav-bench.lock` existe se informa solo «ocupado». La liberación sigue comprobando la propiedad del candado propio.
+
+La segunda enmienda del 2027-01-01 permite `--focus covered` exclusivamente para la comparación relativa del mismo renderer. Conserva pantalla desbloqueada, geometría idéntica, emulación de foco y rAF estricto; registra dueño/capa/alfa/rectángulo de cada obstrucción y exige el mismo estado en ambos brazos. Los tres interruptores contra throttling se pasan solo al lanzamiento de prueba. Se rechaza el par completo si difieren la actividad o la obstrucción; nunca se toca SecurityAgent. Etiqueta obligatoria: «relative comparison, window possibly covered». No comparar con gates anteriores.
+
+En la versión 2 del contrato cubierto, `coveredCollector.ts` reutiliza los ayudantes v7 verificados y conserva la atribución positiva. Los procesos desconocidos se registran con identidad y cotas de CPU/huella; una cota de memoria ilegible queda `null`, nunca cero. El cambio de desconocido a miembro no añade CPU anterior a la ventana a la nominal. El resumen separa cambios nominales de ganancias demostradas por cotas. El colector histórico fijado permanece intacto.
+
+Calificación relativa final de Nightly (`e1615a9a`, ventana posiblemente cubierta): no alcanzó diez pares por celda. Cambios de obstrucción y huecos de muestreo invalidan la comparación global; no reutilizar medianas parciales como resultados finales. El MCP independiente sí conserva diez muestras por celda y su regresión de CPU en reposo. Estado y recuento: `../research/nightly-bun-merged-qualification.md`.

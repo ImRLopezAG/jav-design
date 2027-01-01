@@ -3,7 +3,7 @@ import { mkdtemp, mkdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
-import { localDocumentId, readJavFile } from "../../desktop/files.ts";
+import { localDocumentId, readJavFile } from "../../src/server/nativeFileReader.ts";
 import { menuTemplate, type MenuActions } from "../../desktop/menu.ts";
 import { classifyUrl, safeDownloadName } from "../../desktop/navigation.ts";
 import {

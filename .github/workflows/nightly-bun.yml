@@ -1,0 +1,180 @@
+# Calificación nativa de Nightly con el backend de Bun embebido. Independiente de Required CI: no lo sustituye ni
+# lo bloquea. Cada celda compila y prueba su propio paquete en su sistema y arquitectura; compilar en otra máquina
+# no cuenta. No publica nada ni usa secretos; sube el paquete, su recibo y los registros durante siete días.
+name: Nightly Bun (native)
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/nightly-bun.yml"
+      - "desktop/**"
+      - "src/server/**"
+      - "src/core/**"
+      - "src/editor/**"
+      - "scripts/**"
+      - "tests/**"
+      - "package.json"
+      - "package-lock.json"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-bun-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  native:
+    name: ${{ matrix.target }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # macOS 26 trae Xcode 26 para AppIcon.icon, como el trabajo de escritorio de ci.yml.
+          - { target: macos-arm64, runner: macos-26, os: macOS, arch: ARM64, unpacked: mac-arm64 }
+          - { target: macos-x64, runner: macos-26-intel, os: macOS, arch: X64, unpacked: mac }
+          - { target: windows-x64, runner: windows-2025, os: Windows, arch: X64, unpacked: win-unpacked }
+          - { target: windows-arm64, runner: windows-11-arm, os: Windows, arch: ARM64, unpacked: win-arm64-unpacked }
+          - { target: linux-x64, runner: ubuntu-24.04, os: Linux, arch: X64, unpacked: linux-unpacked }
+          - { target: linux-arm64, runner: ubuntu-24.04-arm, os: Linux, arch: ARM64, unpacked: linux-arm64-unpacked }
+    steps:
+      - name: Check the native runner
+        shell: bash
+        env:
+          WANT_OS: ${{ matrix.os }}
+          WANT_ARCH: ${{ matrix.arch }}
+        run: |
+          if [[ "$RUNNER_OS" != "$WANT_OS" || "$RUNNER_ARCH" != "$WANT_ARCH" ]]; then
+            echo "::error::Runner $RUNNER_OS/$RUNNER_ARCH no es el destino nativo $WANT_OS/$WANT_ARCH"
+            exit 1
+          fi
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26.15.1
+          cache: npm
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.5.0
+      - name: Check the pinned Bun
+        shell: bash
+        run: test "$(bun --version)" = 1.5.0
+      - name: Install dependencies
+        run: npm ci
+      - name: Build Nightly with the embedded bytecode backend
+        shell: bash
+        run: npm run desktop:build -- --channel nightly
+      # Los runners de Ubuntu restringen los espacios de nombres sin privilegios: Chromium usa su ayudante setuid, con los
+      # permisos que pone una instalación real. Nunca se prueba con --no-sandbox.
+      - name: Configure the Linux sandbox helper
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          UNPACKED: release-nightly/${{ matrix.unpacked }}
+        run: |
+          sudo chown root:root "$UNPACKED/chrome-sandbox"
+          sudo chmod 4755 "$UNPACKED/chrome-sandbox"
+      # Las capas de código y la importación web usan el Chrome del sistema. Los demás runners ya lo traen; el de Linux
+      # ARM64 no. Chrome busca `chrome-sandbox` junto a su ejecutable.
+      - name: Install Chrome for Testing on Linux ARM64
+        if: matrix.target == 'linux-arm64'
+        shell: bash
+        run: |
+          version=159.0.8154.112
+          archive="$RUNNER_TEMP/chrome.zip"
+          curl --fail --silent --show-error --location --retry 3 "https://storage.googleapis.com/chrome-for-testing-public/$version/linux-arm64/chrome-linux-arm64.zip" -o "$archive"
+          echo "e843c235a8544e90d5db31d8113d49b3cffc40e57e3701280791a455c2994b5d  $archive" | sha256sum --check
+          unzip -q "$archive" -d "$RUNNER_TEMP/chrome"
+          dir="$RUNNER_TEMP/chrome/chrome-linux-arm64"
+          sudo install -o root -g root -m 4755 "$dir/chrome_sandbox" "$dir/chrome-sandbox"
+          "$dir/chrome" --version | grep -F "$version"
+          echo "CHROME_PATH=$dir/chrome" >> "$GITHUB_ENV"
+      # El primer arranque de Chrome en un runner de macOS (verificación del sistema, disco frío) puede agotar por sí solo
+      # el plazo de una capa de código. Se hace aquí, sin cambiar el plazo del producto ni repetir la prueba.
+      - name: Start Chrome once on macOS
+        if: runner.os == 'macOS'
+        timeout-minutes: 3
+        shell: bash
+        run: |
+          "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --no-first-run --user-data-dir="$(mktemp -d)" --dump-dom about:blank > /dev/null
+      - name: Smoke the packaged server, MCP and handoff
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/nightly-bun"
+          cmd=(npx tsx scripts/smoke-desktop-packaged.ts --channel nightly --backend bun-embedded --offline-fonts)
+          if [[ "$RUNNER_OS" == Linux ]]; then cmd=(xvfb-run -a "${cmd[@]}"); fi
+          set -o pipefail
+          "${cmd[@]}" 2>&1 | tee "$RUNNER_TEMP/nightly-bun/smoke.log"
+      - name: Check the packaged ordinary workers
+        shell: bash
+        env:
+          UNPACKED: release-nightly/${{ matrix.unpacked }}
+        run: |
+          case "$RUNNER_OS" in
+            macOS) set -- "$UNPACKED"/*.app/Contents/Resources ;;
+            *) set -- "$UNPACKED/resources" ;;
+          esac
+          if [[ $# -ne 1 || ! -d "$1" ]]; then echo "::error::Se esperaba una carpeta Resources"; exit 1; fi
+          resources=$(cd "$1" && pwd)
+          if [[ "$RUNNER_OS" == Windows ]]; then resources=$(cygpath -w "$resources"); fi
+          bun scripts/check-packaged-bun-workers.ts --resources "$resources" --out "$RUNNER_TEMP/nightly-bun/workers.json"
+      # La compilación ya exige aciertos de bytecode en servidor y MCP; aquí se repite la entrega con el ejecutable
+      # del paquete, no con el de la carpeta de compilación. Que falten los .mjs no prueba por sí solo el bytecode.
+      - name: Prove embedded bytecode in the packaged handoff
+        shell: bash
+        env:
+          UNPACKED: release-nightly/${{ matrix.unpacked }}
+          BUN_JSC_verboseDiskCache: "1"
+        run: |
+          set -o pipefail
+          # Ruta fija por sistema; sin mapfile, que no existe en el bash 3.2 de macOS.
+          case "$RUNNER_OS" in
+            macOS) set -- "$UNPACKED"/*.app/Contents/Resources/server/jav-backend ;;
+            Windows) set -- "$UNPACKED/resources/server/jav-backend.exe" ;;
+            *) set -- "$UNPACKED/resources/server/jav-backend" ;;
+          esac
+          if [[ $# -ne 1 || ! -f "$1" ]]; then echo "::error::Se esperaba un jav-backend en $UNPACKED"; exit 1; fi
+          "$1" handoff --help > /dev/null 2> "$RUNNER_TEMP/nightly-bun/handoff-bytecode.log"
+          grep -q "Cache hit for sourceCode" "$RUNNER_TEMP/nightly-bun/handoff-bytecode.log"
+      - name: Archive the runnable package and its build identity
+        shell: bash
+        env:
+          UNPACKED: ${{ matrix.unpacked }}
+        run: |
+          test -f "release-nightly/$UNPACKED-receipt.json"
+          # tar conserva permisos de ejecución y enlaces de los bundles de macOS.
+          # Por la salida estándar: el tar de Git en Windows lee `D:\…` como un equipo remoto.
+          tar -C release-nightly -czf - "$UNPACKED" "$UNPACKED-receipt.json" > "$RUNNER_TEMP/nightly-bun/package.tar.gz"
+          cp "release-nightly/$UNPACKED-receipt.json" "$RUNNER_TEMP/nightly-bun/receipt.json"
+      - name: Upload package and receipts
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: nightly-bun-${{ matrix.target }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/nightly-bun/
+          if-no-files-found: warn
+          retention-days: 7
+
+  result:
+    name: Nightly Bun result
+    needs: [native]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every native cell
+        env:
+          RESULT: ${{ needs.native.result }}
+        run: |
+          if [[ "$RESULT" != success ]]; then
+            echo "::error::Matriz nativa: $RESULT (omitida, cancelada o fallida no es éxito)"
+            exit 1
+          fi

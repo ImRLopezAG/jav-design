@@ -15,6 +15,7 @@ Stack: TypeScript estricto · React 19 · Tailwind v4 · zustand · Vite · Node
 - El estado de guardado del editor procede de DocStore. `doc` y `doc:delta` incluyen `saveStatus`. Solo aceptar `doc:save` del mismo id y revisión sincronizada. `doc:retry-save` reintenta la escritura pendiente sin repetir operaciones. La selección MCP implícita exige una única ventana visible con selección. Para verificar ambos recorridos, usa `scripts/check-desktop-editor-flows.ts` con `JAV_BENCH_DESKTOP` y el artefacto macOS de prueba.
 - `DocStore.flush()` reúne los errores por documento después de drenar las escrituras independientes y el estado de navegación. El cierre espera también al historial del chat. Una escritura fallida conserva el estado pendiente para reintentar mientras el servidor siga vivo. Ver `docs/sprints/performance.md`.
 - Autoguardado por documento tras 250 ms de pausa o 2 s de edición continua. Antes de salir, Electron pide guardar a su servidor por IPC y ofrece mantener la sesión si falla. Abrir un archivo de la propia carpeta conserva su id. Desarrollo y la app instalada guardan en carpetas distintas. Ver `docs/sprints/sprint-07-distribution.md`.
+- El IPC de salida del paquete se comprueba con `scripts/check-packaged-quit.ts --app … --channel nightly --backend bun-embedded|node`: fallo real, mantener abierto, reintento y cierre normal, por mensaje y SIGTERM. Su padre Node/tsx no acredita el diálogo nativo; el informe distingue Node del Node embebido de Electron. Mantener el plazo de arranque de 30 s para ambos backends.
 - Cabecera: máximo siete accesos visibles (Inicio, Paneles `ui/PanelToggle.tsx`, Documento, Buscar, Exportar, tema claro/oscuro `ui/ThemeToggle.tsx` y «…»); el resto en `app/HeaderActions.tsx`. No reintroducir una fila de acciones permanentes. Diálogos de documento/colaboración se montan fuera de los menús. Los otros documentos abiertos en la ventana salen como pestañas discretas en el hueco central (`features/documents/DocumentTabs.tsx`, `state/documentTabs.ts`).
 - Los dos paneles laterales se abren y cierran juntos con un único botón en la cabecera, junto a Inicio (`ui/PanelToggle.tsx`, como la barra de título de Pen), y con ⌘\\. No hay cierres por panel ni accesos flotantes en el lienzo. Abrir una función muestra solo su panel y conserva el documento y los borradores. El inspector tiene cuatro pestañas (Diseño, Variables, Agente, Código); «Código» incluye el panel Dev con un selector interno (`tab: "dev"` sigue existiendo).
 - En Selección y Escala, el minimapa deja pasar el puntero a los tiradores superpuestos y conserva su posición. La ayuda de página vacía reserva espacio para herramientas y reglas. Regresión en `scripts/qa-canvas-drag.ts --overview`. Ver `docs/sprints/sprint-06-editor.md`.
@@ -107,7 +108,7 @@ src/
   core/        Dominio puro (sin Node, DOM ni React). Lo comparten servidor y editor.
     model/ operations/ render/ export/ library/ agents/ assets/ compress/ figma/ web/ …
     web/snapshot/  Spec 066 · extractor v2: lector hostil de `DOMSnapshot`, árbol compuesto, estilo/texto y `planDecode`/`finishDecode` (corre en el worker del servidor).
-  server/      Node. Fuente de verdad de los documentos.
+  server/      Node (producción/desarrollo) o Bun (Nightly). Fuente de verdad de los documentos.
     main.ts      Raíz de composición: crea servicios, los conecta y arranca HTTP + WebSocket. Entrypoint.
     mcp.ts       Servidor MCP stdio (jav_*): habla con main.ts por POST /api/rpc. Entrypoint.
     api/ storage/ http/ editor/ agents/ web/ assets/ …
@@ -158,6 +159,8 @@ Mostrar la ruta de revisión del borrador, del plan y de cada mensaje en cola se
 
 El editor negocia `scans: 1` en `doc:subscribe`. Solo la fase activa de una lectura autorizada anima su destino. Usar el snapshot, la página y el id de llamada, sin deducir actividad del texto. La referencia de turno del MCP es solo para correlación. Los equipos distinguen ámbito, lectura, espera y commit real. El contexto acotado por tarea se activa solo con `JAV_TEAM_CONTEXT=scope`. Ver `docs/sprints/sprint-16-teams.md` y `docs/sprints/agents-chat.md`.
 
+Los callbacks del CLI en `AgentRunner` fijan explícitamente el actor agente con `bindActor`, también bajo Bun. Los registros privados de recuperación se acotan antes del esquema o la serialización (128 niveles, 16 Mi visitas); un equipo inválido conserva archivo y plaza aislada. Ver `docs/sprints/agents-chat.md`.
+
 La presencia de MCP externos usa `presenceKey` por proceso. La etiqueta, el número local de homónimos y el UUID visual nunca conceden permisos. El plan de equipo conserva `planRound` cuando hay una nueva planificación. Contar entregas y aprobaciones por separado. Ver `docs/sprints/sprint-16-teams.md`.
 
 Para el compositor, solo se puede reutilizar el PNG rápido de una selección estable durante 10 s, con una única entrada de hasta 5 MiB. Si cambia el destino, la revisión o la edición provisional, cancelar y conservar el borrador. Ver `docs/sprints/agents-chat.md` y `docs/sprints/performance.md`.
@@ -196,13 +199,17 @@ Las capturas canónicas por tramos comparten la caja CSS y el lienzo de salida. 
 
 ### Escritorio
 
+El banco Nightly puede usar foco emulado solo con la enmienda explícita `--mode current --focus emulated --window …`, por igual en ambos brazos. Conserva pantalla desbloqueada, ventana propia visible y sin cubrir comprobada por geometría nativa de solo lectura, rAF normal y contabilidad v7. No tocar SecurityAgent ni el bloqueo. Etiquetar `focus emulated` y no mezclar con resultados nativos ni acreditar con ello teclado o activación nativos. Ver `docs/sprints/performance.md` y `docs/research/nightly-bun-measurement-contract.md`.
+
+Para reconstruir paquetes tras cambiar el editor, ejecutar `npm run build` antes de `build-desktop.ts`/`package-desktop.ts`, o usar `desktop:build` completo. `check-bundle.ts` construye en una carpeta temporal y no actualiza `dist/`. Antes de medir, contrastar el hash del renderer de ambos recibos con `hashTree("dist")`; una identidad de fuentes nueva por sí sola no prueba que el editor esté actualizado.
+
 La barra del navegador integrado comprueba el puerto del editor actual. El servidor y Electron validan los puertos activos de Jav antes de navegar. Mantener la reserva adicional de `JAV_FIXED_PORTS` en la importación automática por URL y los demás clientes de `parseWebUrl`. Ver `docs/sprints/editor-features.md`.
 
 La carga de la ventana se invalida al iniciar una navegación del documento principal. Las miniaturas de Inicio y los cambios de fragmento conservan el estado. El MCP de desarrollo usa un directorio aparte del paquete salvo perfil privado explícito. T3 admite un proyecto o todo el entorno mediante el host. Mantén las pruebas de lectura ligadas al alcance elegido. Ver `docs/sprints/sprint-07-distribution.md`.
 
-Canales: «Jav Design» y «Jav Design Nightly» conviven. `desktop/channel.ts` fija nombre, appId, puerto (4573/4583), carpetas, perfil privado y MCP por canal al compilar, nunca desde el entorno (ver `docs/sprints/sprint-07-distribution.md`).
+Canales: «Jav Design» y «Jav Design Nightly» conviven. Nightly usa un solo ejecutable de Bun fijado (`server/jav-backend`, modos `server`, `mcp`, `handoff` y `worker-host`, código real embebido con minificación y bytecode); Electron conserva ventanas y acciones nativas. El decoder de snapshots es la única excepción: `utilityProcess` nuevo por captura y Worker V8 con límites fijos, por tuberías privadas autenticadas; no es un sandbox del sistema operativo. La reserva a Node solo existe al compilar (`--backend-runtime node`). Producción sigue con Electron como Node. El MCP se registra con el argumento `mcp`; solo se actualizan entradas con recibo exacto propio, incluidas las antiguas de `jav-mcp`. Ver «Backend de Nightly con Bun» en `docs/sprints/sprint-07-distribution.md`. `desktop/channel.ts` fija nombre, appId, puerto (4573/4583), carpetas, perfil privado y MCP por canal al compilar, nunca desde el entorno (ver `docs/sprints/sprint-07-distribution.md`).
 
-`desktop/main.ts` arranca el servidor empaquetado como proceso hijo (`ELECTRON_RUN_AS_NODE`) o reutiliza uno sano en 4573 (`JAV_INSTANCE_ID`), con `contextIsolation` + `sandbox` y sin preload. `desktop/permissions.ts` (decisión pura) concede permisos del navegador solo `notifications` y `clipboard-sanitized-write`, y solo al origen exacto del editor; todo lo demás se deniega. `scripts/build-desktop.ts` empaqueta main, servidor y MCP con esbuild; el servidor recibe `JAV_DIST_DIR` y `JAV_MCP_BUNDLE`.
+`desktop/main.ts` arranca el servidor empaquetado como proceso hijo (Node con `ELECTRON_RUN_AS_NODE` en producción, `jav-backend server` en Nightly) o, solo en desarrollo, reutiliza uno sano en 4573 (`JAV_INSTANCE_ID`), con `contextIsolation` + `sandbox` y sin preload. `desktop/permissions.ts` (decisión pura) concede permisos del navegador solo `notifications` y `clipboard-sanitized-write`, y solo al origen exacto del editor; todo lo demás se deniega. `scripts/build-desktop.ts` empaqueta main, servidor y MCP con esbuild; el servidor recibe `JAV_DIST_DIR` y `JAV_MCP_BUNDLE`. `scripts/bunBackend.ts` compila el runtime fijado y comprueba MCP y servidor mediante IPC. Abrir archivos nativos usa `desktop/nativeOpen.ts` → IPC privado → `server/nativeFileReader.ts`: los bytes del documento se leen y validan en el backend.
 
 Vista de captura integrada (spec 066 · D13, C9): `desktop/captureView.ts` + `captureNet.ts` (único oyente de red de su sesión; también ve las peticiones de la interfaz de DevTools de la vista, que comparte sesión) + `captureBridge.ts` (puente con token por IPC) + `localFolder.ts`. Soporte declarado ≠ validación nativa: la acreditación con Electron real es `scripts/check-desktop-capture.ts` (manual) y sus resultados están en `docs/sprints/sprint-07-distribution.md`.
 
@@ -296,3 +303,17 @@ Vista de captura integrada (spec 066 · D13, C9): `desktop/captureView.ts` + `ca
 | Integración | Contratos cruzados Sprints 10–12 y 13–14 | `docs/sprints/integration.md` |
 | Rendimiento | Render, deltas, culling, COW de `applyOps`, persistencia, benchmarks | `docs/sprints/performance.md` |
 | Arc UI | Fuentes Arc en el chrome, tokens, motion, Arc Pro | `docs/sprints/arc-chrome.md` |
+
+### Acreditación pendiente del backend Bun
+
+El supervisor de workers ordinarios `server/runtime/limitedWorker.ts` usa RSS/CPU muestreada, no un límite duro. El decoder de snapshots de Nightly usa `desktop/decoderHost.ts` con límites V8; `decoderBridge.ts`, `runtime/decoderWire.ts` y `decoderTransport.ts` conectan Electron y Bun por tuberías privadas. Su sonda aislada no acredita el transporte ni el recorrido empaquetado.
+
+El informe histórico `docs/research/nightly-bun-phase-b.md` conserva los fallos y mediciones del paquete anterior. Los cambios de actor/checkpoints, el backend embebido y la matriz nativa requieren evidencia nueva. No declarar C/D ni otros sistemas acreditados por las corridas históricas.
+
+Calificación Nightly: los arneses nativos aceptan el paquete explícito y `--backend bun-embedded`; `desktopPackage.ts` comprueba el runtime completo. El smoke offline usa Inter local, y `check-packaged-bun-workers.ts` prueba los workers ordinarios del ejecutable con Bun fijado. La matriz `nightly-bun.yml` conserva Required CI; cada destino sigue «configurado, no verificado» hasta ejecutarse. Las medidas actuales usan `--mode current`, paquetes Node/D del mismo árbol limpio, huellas congeladas y `/tmp/jav-bench.lock` compartido; no mezclar sus cifras con A/B históricas. Ver distribución y `docs/research/nightly-bun-measurement-contract.md`.
+
+El experimento de bytecode embebido (`docs/research/nightly-bun-embedded-bytecode.md`) mide solo backend caliente; las primeras copias nuevas fueron más lentas que Node. El producto incorpora ahora entradas explícitas y recursos físicos enumerados; la medición final debe comparar paquetes del mismo árbol limpio y repetir las copias nuevas. No atribuir resultados del experimento a la app final.
+
+El banco Nightly admite `--focus covered` para la comparación relativa autorizada con obstrucción registrada e idéntica, rAF estricto y argumentos de prueba simétricos. Nunca toca SecurityAgent ni cambia la app instalada. El colector v7 se indica por `--v7` o `JAV_BENCH_V7_ROOT`, sin rutas personales en el código. Ver `docs/sprints/performance.md`.
+
+La contabilidad cubierta de Nightly usa `scripts/bench/nightly-bun/coveredCollector.ts`: atribución positiva, desconocidos registrados con cotas y `null` para memoria superior ilegible. Nunca presentar un cambio nominal como ganancia demostrada sin comparar las cotas. Los modos históricos mantienen el colector v7 fijado.

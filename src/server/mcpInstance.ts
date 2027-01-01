@@ -35,6 +35,41 @@ export function packagedMcpLaunch(execPath: string, bundle: string): McpLaunch {
   return { command: execPath, args: [bundle], env: { ELECTRON_RUN_AS_NODE: "1" } };
 }
 
+/**
+ * Runtime del backend empaquetado (servidor, MCP y utilidad de entrega), fijado al compilar
+ * (`scripts/build-desktop.ts · --backend-runtime`), nunca desde el entorno. `node`: Electron como Node con los bundles
+ * `.mjs` (producción siempre). `bun`: un único ejecutable compilado con el Bun fijado (`jav-backend <modo>`, junto a
+ * `server.mjs`; Nightly por defecto desde la fase B).
+ */
+export type PackagedMcpRuntime = "node" | "bun";
+export const isPackagedMcpRuntime = (value: unknown): value is PackagedMcpRuntime => value === "node" || value === "bun";
+const exe = (name: string) => process.platform === "win32" ? `${name}.exe` : name;
+/** Ejecutable de Bun de la fase B (servidor, MCP, entrega y anfitrión de hilos por modo). */
+export const PACKAGED_BACKEND_BINARY = exe("jav-backend");
+/** Ejecutable de la fase A (solo MCP, sin argumentos). Ya no se genera; se reconoce al actualizar el registro. */
+export const PHASE_A_MCP_BINARY = exe("jav-mcp");
+
+/**
+ * Lanzador según el runtime fijado. `serverDir` es la carpeta de `server.mjs`/`mcp.mjs`/`jav-backend` del paquete.
+ * Lo usan el servidor para verificar y el puente nativo para registrar: deben coincidir byte a byte.
+ */
+export function packagedMcpLaunchFor(runtime: PackagedMcpRuntime, execPath: string, serverDir: string): McpLaunch {
+  return runtime === "bun"
+    ? { command: resolve(serverDir, PACKAGED_BACKEND_BINARY), args: ["mcp"], env: {} }
+    : packagedMcpLaunch(execPath, resolve(serverDir, "mcp.mjs"));
+}
+
+/**
+ * Lanzadores que un build anterior del mismo canal pudo registrar: el del otro runtime y el `jav-mcp` de la fase A.
+ * Solo cuentan como propios si además coincide el recibo exacto (`mcpRegistration.ts`).
+ */
+export function previousMcpLaunches(runtime: PackagedMcpRuntime, execPath: string, serverDir: string): McpLaunch[] {
+  return [
+    packagedMcpLaunchFor(runtime === "bun" ? "node" : "bun", execPath, serverDir),
+    { command: resolve(serverDir, PHASE_A_MCP_BINARY), args: [], env: {} },
+  ];
+}
+
 /** El servidor de desarrollo puede reiniciarse mientras la app está cerrada. Su
  * descriptor no debe ocupar el del paquete. Un perfil explícito ya está aislado. */
 export function mcpDirectory(root: string, kind: "desktop" | "source" | "cli", explicit?: string) {
@@ -221,4 +256,14 @@ export function createMcpClient(profile: string) {
       return body.result;
     },
   };
+}
+
+/**
+ * Orden con la que Electron arranca el servidor empaquetado. Node: el propio ejecutable como Node
+ * (`ELECTRON_RUN_AS_NODE`) con `server.mjs`. Bun: `jav-backend server`, sin variables de Electron.
+ */
+export function packagedServerLaunch(runtime: PackagedMcpRuntime, execPath: string, serverDir: string): McpLaunch {
+  return runtime === "bun"
+    ? { command: resolve(serverDir, PACKAGED_BACKEND_BINARY), args: ["server"], env: {} }
+    : { command: execPath, args: [resolve(serverDir, "server.mjs")], env: { ELECTRON_RUN_AS_NODE: "1" } };
 }

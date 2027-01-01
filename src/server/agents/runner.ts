@@ -1,5 +1,5 @@
 import { EDITOR_CONTEXT, type EditorContextScope } from "../collaboration/context.ts";
-import { withActor } from "./activityActor.ts";
+import { bindActor, withActor } from "./activityActor.ts";
 import { spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { mkdir } from "node:fs/promises";
@@ -1171,14 +1171,14 @@ export class AgentRunner extends EventEmitter {
     control.activity();
     proc.once("spawn", () => this.diagnostics.processStarted(thread, "process-spawned", diagnosticToken));
     let stderr = "";
-    const onStderr = (chunk: Buffer) => {
+    const onStderr = bindActor("agent", (chunk: Buffer) => {
       control.activity();
       stderr = (stderr + chunk.toString()).slice(-4000);
-    };
+    });
     proc.stderr.on("data", onStderr);
     if (this.opts.cliInactivityMs) proc.stdout.on("data", control.activity);
     const lines = createInterface({ input: proc.stdout });
-    const onLine = (line: string) => {
+    const onLine = bindActor("agent", (line: string) => {
       if (!current() || this.threads.get(thread.id) !== thread) return;
       let ev: Json;
       try {
@@ -1194,16 +1194,16 @@ export class AgentRunner extends EventEmitter {
       if (changed === "partial") pendingTouch ??= setTimeout(() => { if (this.threads.get(thread.id) === thread) flushTouch(); }, API_TEXT_THROTTLE_MS);
       else if (changed) flushTouch();
       else if (ev?.type !== "stream_event") this.emit("heartbeat", thread);
-    };
+    });
     lines.on("line", onLine);
-    const onError = (err: Error) => {
+    const onError = bindActor("agent", (err: Error) => {
       if (current()) push(thread, { kind: "error", text: `no se pudo iniciar ${bin}: ${err.message}`, role });
-    };
+    });
     proc.once("error", onError);
     // Un CLI que ya salió puede cerrar stdin mientras se escribe el prompt.
     const onInputError = (err: Error) => { stderr = (stderr + "\n" + err.message).slice(-4000); };
     proc.stdin.on("error", onInputError);
-    proc.once("close", (code) => {
+    proc.once("close", bindActor("agent", (code: number | null) => {
       control.dispose();
       clearTimeout(pendingTouch);
       drafts?.end(thread.id);
@@ -1216,7 +1216,7 @@ export class AgentRunner extends EventEmitter {
       if (!current()) return;
       this.procs.delete(thread.id);
       void this.closed(thread, role, code, stderr);
-    });
+    }));
     proc.stdin.end(stdin);
   }
 

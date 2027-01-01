@@ -1,0 +1,275 @@
+{
+  "version": 1,
+  "interrupted": false,
+  "complete": true,
+  "cells": [
+    {
+      "arm": "baseline",
+      "clients": 5,
+      "n": 10,
+      "missing": 0,
+      "metrics": {
+        "cpuSecondsCumulative": {
+          "median": 0.987886143,
+          "min": 0.948381497,
+          "max": 1.069486204
+        },
+        "cpuSecondsWindow": {
+          "median": 0.016782041499999956,
+          "min": 0.012026458000000018,
+          "max": 0.019906209000000064
+        },
+        "footprintMaxMiB": {
+          "median": 221.61578369140625,
+          "min": 221.47525024414062,
+          "max": 221.81895446777344
+        },
+        "footprintMedianMiB": {
+          "median": 221.53765869140625,
+          "min": 221.36587524414062,
+          "max": 221.74082946777344
+        },
+        "initMaxMs": {
+          "median": 123,
+          "min": 117,
+          "max": 132
+        },
+        "initMedianMs": {
+          "median": 121.5,
+          "min": 116,
+          "max": 131
+        },
+        "processes": {
+          "median": 5,
+          "min": 5,
+          "max": 5
+        },
+        "rssMaxMiB": {
+          "median": 612.203125,
+          "min": 611.875,
+          "max": 612.46875
+        },
+        "rssMedianMiB": {
+          "median": 612.125,
+          "min": 611.765625,
+          "max": 612.390625
+        },
+        "rssPerClientMiB": {
+          "median": 122.425,
+          "min": 122.353125,
+          "max": 122.478125
+        }
+      }
+    },
+    {
+      "arm": "candidate",
+      "clients": 5,
+      "n": 10,
+      "missing": 0,
+      "metrics": {
+        "cpuSecondsCumulative": {
+          "median": 0.8140975175,
+          "min": 0.765583206,
+          "max": 0.868315996
+        },
+        "cpuSecondsWindow": {
+          "median": 0.03657666749999999,
+          "min": 0.028715959999999985,
+          "max": 0.06887695799999993
+        },
+        "footprintMaxMiB": {
+          "median": 215.55817794799805,
+          "min": 212.55039978027344,
+          "max": 216.26912689208984
+        },
+        "footprintMedianMiB": {
+          "median": 215.48005294799805,
+          "min": 212.47227478027344,
+          "max": 216.19100189208984
+        },
+        "initMaxMs": {
+          "median": 110,
+          "min": 104,
+          "max": 138
+        },
+        "initMedianMs": {
+          "median": 108,
+          "min": 102,
+          "max": 134
+        },
+        "processes": {
+          "median": 5,
+          "min": 5,
+          "max": 5
+        },
+        "rssMaxMiB": {
+          "median": 377.453125,
+          "min": 376.25,
+          "max": 381
+        },
+        "rssMedianMiB": {
+          "median": 377.453125,
+          "min": 376.25,
+          "max": 381
+        },
+        "rssPerClientMiB": {
+          "median": 75.490625,
+          "min": 75.25,
+          "max": 76.2
+        }
+      }
+    },
+    {
+      "arm": "baseline",
+      "clients": 1,
+      "n": 10,
+      "missing": 0,
+      "metrics": {
+        "cpuSecondsCumulative": {
+          "median": 0.174815937,
+          "min": 0.167187458,
+          "max": 0.201756499
+        },
+        "cpuSecondsWindow": {
+          "median": 0.0031151454999999995,
+          "min": 0.002082417000000003,
+          "max": 0.004345167000000011
+        },
+        "footprintMaxMiB": {
+          "median": 44.29035568237305,
+          "min": 44.17311096191406,
+          "max": 44.345054626464844
+        },
+        "footprintMedianMiB": {
+          "median": 44.27473068237305,
+          "min": 44.15748596191406,
+          "max": 44.329429626464844
+        },
+        "initMaxMs": {
+          "median": 113.5,
+          "min": 105,
+          "max": 127
+        },
+        "initMedianMs": {
+          "median": 113.5,
+          "min": 105,
+          "max": 127
+        },
+        "processes": {
+          "median": 1,
+          "min": 1,
+          "max": 1
+        },
+        "rssMaxMiB": {
+          "median": 122.3203125,
+          "min": 122.234375,
+          "max": 122.484375
+        },
+        "rssMedianMiB": {
+          "median": 122.3046875,
+          "min": 122.21875,
+          "max": 122.46875
+        },
+        "rssPerClientMiB": {
+          "median": 122.3046875,
+          "min": 122.21875,
+          "max": 122.46875
+        }
+      }
+    },
+    {
+      "arm": "candidate",
+      "clients": 1,
+      "n": 10,
+      "missing": 0,
+      "metrics": {
+        "cpuSecondsCumulative": {
+          "median": 0.146379458,
+          "min": 0.138719958,
+          "max": 0.161520666
+        },
+        "cpuSecondsWindow": {
+          "median": 0.006329395499999987,
+          "min": 0.005184916999999983,
+          "max": 0.007985958999999987
+        },
+        "footprintMaxMiB": {
+          "median": 43.008522033691406,
+          "min": 42.766334533691406,
+          "max": 43.39128875732422
+        },
+        "footprintMedianMiB": {
+          "median": 42.992897033691406,
+          "min": 42.750709533691406,
+          "max": 43.37566375732422
+        },
+        "initMaxMs": {
+          "median": 101,
+          "min": 94,
+          "max": 110
+        },
+        "initMedianMs": {
+          "median": 101,
+          "min": 94,
+          "max": 110
+        },
+        "processes": {
+          "median": 1,
+          "min": 1,
+          "max": 1
+        },
+        "rssMaxMiB": {
+          "median": 75.078125,
+          "min": 74.96875,
+          "max": 76.046875
+        },
+        "rssMedianMiB": {
+          "median": 75.078125,
+          "min": 74.96875,
+          "max": 76.046875
+        },
+        "rssPerClientMiB": {
+          "median": 75.078125,
+          "min": 74.96875,
+          "max": 76.046875
+        }
+      }
+    }
+  ],
+  "arms": {
+    "baseline": {
+      "kind": "app",
+      "app": "<workspace>/.factory/electrobun-baseline/4885001c9e343cbb3a9a2af99270fe3f4c84e01a/Jav Design Nightly.app",
+      "buildId": "e6587c0e89a34751dabbcb7597d888ecf51c3c1bacc4d1e0646e57d65b128fb1",
+      "runtime": {
+        "schema": "A",
+        "server": "node",
+        "mcp": "node",
+        "bun": null,
+        "mcpBinary": "server/mcp.mjs",
+        "mcpArgs": [],
+        "backendBinary": null
+      },
+      "mcpPath": "<workspace>/.factory/electrobun-baseline/4885001c9e343cbb3a9a2af99270fe3f4c84e01a/Jav Design Nightly.app/Contents/Resources/server/mcp.mjs",
+      "env": {}
+    },
+    "candidate": {
+      "kind": "app",
+      "app": "<workspace>/release-nightly/mac-arm64/Jav Design Nightly.app",
+      "buildId": "d8c53fe54b077fb2d998dabc1651ece3fbfeebb4c0f37ddaa147c9bc8f6dd8c4",
+      "runtime": {
+        "schema": "B",
+        "server": "bun",
+        "mcp": "bun",
+        "bun": "1.5.0",
+        "mcpBinary": "server/jav-backend",
+        "mcpArgs": [
+          "mcp"
+        ],
+        "backendBinary": "server/jav-backend"
+      },
+      "mcpPath": "<workspace>/release-nightly/mac-arm64/Jav Design Nightly.app/Contents/Resources/server/jav-backend",
+      "env": {}
+    }
+  }
+}

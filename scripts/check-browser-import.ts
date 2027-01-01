@@ -1,6 +1,9 @@
 /**
  * Calificación M6 en macOS arm64 con Electron de desarrollo y Chrome local.
  * node --import tsx scripts/check-browser-import.ts [--out carpeta-vacía] [--skip-build]
+ *   [--app <ruta> [--channel nightly] [--backend node|bun|bun-embedded]]
+ * Con `--app`, los casos nativos corren sobre ese artefacto empaquetado (sin compilar) y `--navigation`, que necesita
+ * el servidor de fuentes, queda fuera y se registra como exclusión; sus escenarios los cubren otros casos.
  * Cada proceso usa los fixtures, perfiles, puertos y presupuestos de su propio arnés.
  */
 import { spawn, type ChildProcess } from "node:child_process";
@@ -13,14 +16,24 @@ import { hashTree, sourceIdentity } from "./desktopBuild.ts";
 import { buildCaptureApp, verifiedCaptureBuild } from "./desktop-capture/buildEvidence.ts";
 import { LIVE_ITERATIONS, VISUAL_REPETITIONS, benchmarkReleaseFailures, liveReleaseFailures, nativeReleaseFailures, object, repeatedVisualEvidence } from "./desktop-capture/releaseReport.ts";
 import { FIXTURE_ROOT } from "./web-capture/fixtureServer.ts";
+import { expectationFromArgs, packagePaths, selectPackage } from "./desktopPackage.ts";
 
 const ROOT = resolve(import.meta.dirname, "..");
-const { values } = parseArgs({ options: { out: { type: "string" }, "skip-build": { type: "boolean" }, help: { type: "boolean" } } });
+const { values } = parseArgs({ options: { out: { type: "string" }, "skip-build": { type: "boolean" }, help: { type: "boolean" },
+  app: { type: "string" }, channel: { type: "string" }, backend: { type: "string" } } });
 if (values.help) {
-  console.log("node --import tsx scripts/check-browser-import.ts [--out carpeta-vacía] [--skip-build]");
+  console.log("node --import tsx scripts/check-browser-import.ts [--out carpeta-vacía] [--skip-build] [--app <ruta> [--channel nightly] [--backend node|bun|bun-embedded]]");
   process.exit(0);
 }
 
+const packageArgs = values.app === undefined ? [] : ["--app", resolve(values.app),
+  ...(values.channel ? ["--channel", values.channel] : []), ...(values.backend ? ["--backend", values.backend] : [])];
+const selectPackaged = () => {
+  const expect = expectationFromArgs(packageArgs);
+  return selectPackage(packagePaths(ROOT, expect.channel ?? "production", values.app), expect);
+};
+// Comprueba el artefacto antes de escribir nada.
+const packaged = values.app === undefined ? undefined : selectPackaged();
 const base = resolve(values.out ?? join(ROOT, ".factory", "browser-import"));
 await mkdir(base, { recursive: true });
 const out = values.out ? base : await mkdtemp(join(base, "m6-"));
@@ -62,9 +75,10 @@ function makeRun(name: string, script: string, args: string[], report = [join(na
   return { name, command: [process.execPath, "--import", "tsx", script, ...args], report, state: "pending", failures: [] };
 }
 
-const nativeRuns = nativeCases.flatMap(({ name, args }) => Array.from({ length: name === "card" || name === "page" ? VISUAL_REPETITIONS : 1 }, (_, i) => {
+const excludedNative = packaged ? nativeCases.filter(c => c.name === "navigation").map(c => c.name) : [];
+const nativeRuns = nativeCases.filter(c => !excludedNative.includes(c.name)).flatMap(({ name, args }) => Array.from({ length: name === "card" || name === "page" ? VISUAL_REPETITIONS : 1 }, (_, i) => {
   const id = name === "card" || name === "page" ? `${name}-${i + 1}` : name;
-  return { kind: name, run: makeRun(id, "scripts/check-desktop-capture.ts", ["--skip-build", "--release-evidence", ...args, "--out", join(out, id)]) };
+  return { kind: name, run: makeRun(id, "scripts/check-desktop-capture.ts", ["--skip-build", "--release-evidence", ...packageArgs, ...args, "--out", join(out, id)]) };
 }));
 const webModes = ["v1", "v2", "auto"];
 const web = makeRun("web", "scripts/check-web-capture.ts", ["--extractor", webModes.join(), "--informational-node-budgets", "--port", "0", "--out", join(out, "web")],
@@ -99,6 +113,8 @@ const report = {
     source: sourceIdentity(ROOT),
     fixturesSha256: hashTree(FIXTURE_ROOT),
     build: null as ReturnType<typeof verifiedCaptureBuild> | null,
+    package: packaged ? { exe: packaged.exe, channel: packaged.channel, backend: packaged.backend, manifest: packaged.manifest } : null,
+    excludedNative,
   },
   runs,
   scenarios: [
@@ -210,8 +226,8 @@ async function execute(run: Run, validate: (reports: Record<string, unknown>[]) 
 console.log(`Informe de calificación: ${reportPath}`);
 await writeFile(reportPath, JSON.stringify(report, null, 2) + "\n", { flag: "wx", mode: 0o600 });
 try {
-  report.provenance.build = values["skip-build"] ? verifiedCaptureBuild(ROOT) : buildCaptureApp(ROOT);
-  const buildId = report.provenance.build.manifest.buildId;
+  if (!packaged) report.provenance.build = values["skip-build"] ? verifiedCaptureBuild(ROOT) : buildCaptureApp(ROOT);
+  const buildId = packaged ? packaged.manifest.buildId : report.provenance.build!.manifest.buildId;
   const fixtureManifest = object(JSON.parse(await readFile(join(FIXTURE_ROOT, "manifest.json"), "utf8")));
   const expectedFixtures = Object.entries(fixtureManifest).filter(([, entry]) => object(entry).liveOnly !== true).map(([name]) => name).sort().join();
   await execute(web, reports => reports.flatMap((evidence, i) => {
@@ -256,8 +272,10 @@ try {
   }
 
   if (!interrupted) {
-    const current = verifiedCaptureBuild(ROOT);
-    if (current.source.sourceHash !== report.provenance.source.sourceHash || current.manifest.buildId !== buildId ||
+    const changed = packaged
+      ? selectPackaged().manifest.buildId !== buildId || sourceIdentity(ROOT).sourceHash !== report.provenance.source.sourceHash
+      : (() => { const current = verifiedCaptureBuild(ROOT); return current.source.sourceHash !== report.provenance.source.sourceHash || current.manifest.buildId !== buildId; })();
+    if (changed ||
         hashTree(FIXTURE_ROOT) !== report.provenance.fixturesSha256) {
       report.failures.push("Las fuentes, los fixtures o el build cambiaron durante la calificación.");
     }
