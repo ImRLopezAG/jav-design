@@ -139,13 +139,13 @@ export const BYTECODE_PROBE_ENV = { BUN_JSC_verboseDiskCache: "1" } as const;
 export const bytecodeHits = (log: string) => log.split(BYTECODE_HIT).length - 1;
 
 /** Entrega real desde el ejecutable: `handoff --help` sale con 0 y usa el bytecode. */
-export function smokeHandoffBinary(command: string): { code: number; bytecodeHits: number } {
+export function smokeHandoffBinary(command: string): { code: number; bytecodeHits: number; log: string } {
   const home = mkdtempSync(join(tmpdir(), "jav-bun-handoff-smoke-"));
   try {
     const r = spawnSync(command, ["handoff", "--help"], { cwd: home, encoding: "utf8", timeout: 20_000,
       env: { PATH: "/usr/bin:/bin", HOME: home, JAV_PRIVATE_DIR: join(home, "private"), ...BYTECODE_PROBE_ENV } });
     if (r.status !== 0) throw new Error(`La entrega de Bun no arrancó (${r.status ?? r.signal}): ${(r.stderr ?? "").slice(0, 2000)}`);
-    return { code: r.status, bytecodeHits: bytecodeHits(r.stderr ?? "") };
+    return { code: r.status, bytecodeHits: bytecodeHits(r.stderr ?? ""), log: (r.stderr ?? "").slice(0, 2000) };
   } finally { rmSync(home, { recursive: true, force: true }); }
 }
 

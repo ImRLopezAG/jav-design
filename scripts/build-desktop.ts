@@ -88,9 +88,9 @@ if (bun) {
   if (mcp.name !== "jav-design" || mcp.code !== 0) throw new Error(`El MCP de Bun no pasó la prueba de arranque: ${JSON.stringify(mcp)}`);
   const server = await smokeBackendServer(bin, ["server"], join(ROOT, "dist"), await freePort(), undefined, BYTECODE_PROBE_ENV);
   const handoff = smokeHandoffBinary(bin);
-  for (const [mode, hits] of [["mcp", "bytecodeHits" in mcp ? mcp.bytecodeHits : 0], ["server", server.bytecodeHits], ["handoff", handoff.bytecodeHits]] as const) {
-    if (!(hits > 0)) throw new Error(`El modo ${mode} del backend de Bun no ejecutó el bytecode embebido`);
-  }
+  const hits = { mcp: "bytecodeHits" in mcp ? mcp.bytecodeHits : 0, server: server.bytecodeHits, handoff: handoff.bytecodeHits };
+  // Con los aciertos de cada modo y el registro de Bun: «sin bytecode» y «registro distinto» se distinguen sin repetir.
+  if (Object.values(hits).some(n => !(n > 0))) throw new Error(`El backend de Bun no ejecutó el bytecode embebido en todos los modos: ${JSON.stringify(hits)}. Registro de la entrega:\n${handoff.log || "(vacío)"}`);
   // La capa de código compila con el hilo embebido y el WASM del paquete, sin ningún `node` en el PATH.
   const code = await smokeEmbeddedCodeCompiler(ROOT, bun.path, join(serverDir, "node_modules"));
   if (!(code.bytecodeHits > 0)) throw new Error("La capa de código embebida no ejecutó el bytecode");

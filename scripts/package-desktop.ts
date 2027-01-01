@@ -93,7 +93,7 @@ await build({
 const out = join(ROOT, id.releaseDir, unpackedDir(os, arch));
 const resources = os === "mac" ? join(out, `${PRODUCT_NAME}.app`, "Contents", "Resources") : join(out, "resources");
 if (readBuildManifest(join(resources, "build-identity.json")).buildId !== identity.buildId || hashTree(join(resources, "editor")) !== identity.hashes.editor || hashTree(join(resources, "server")) !== identity.hashes.server ||
-  hashTree(join(ROOT, BUILD, "main.cjs")) !== identity.hashes.main || !extractFile(join(resources, "app.asar"), `${BUILD}/main.cjs`).equals(readFileSync(join(ROOT, BUILD, "main.cjs")))) {
+  hashTree(join(ROOT, BUILD, "main.cjs")) !== identity.hashes.main || !extractFile(join(resources, "app.asar"), join(BUILD, "main.cjs")).equals(readFileSync(join(ROOT, BUILD, "main.cjs")))) {
   throw new Error("Los recursos empaquetados no coinciden con la identidad del build.");
 }
 if (embedded) {
