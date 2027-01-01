@@ -1,6 +1,6 @@
 # Calificación tras integrar d6b20087
 
-2027-01-01, macOS arm64. Estado: **IPC de salida, paquetes y MCP comprobados; comparación de app y cierre final bloqueados por la visibilidad**. No se ha hecho push, PR ni instalación.
+2027-01-01, macOS arm64. Estado: **IPC de salida, paquetes y MCP comprobados; comparación relativa de app incompleta; publicación pausada**. No se ha hecho push, PR ni instalación.
 
 La correspondencia entre los SHA locales de los recibos y la historia publicable está en `nightly-bun-publication-provenance.md`. Los recibos y firmas originales se conservan sin modificar.
 
@@ -65,10 +65,18 @@ Bun inicializa antes y reduce RSS y footprint por conexión, pero **consume más
 
 Son archivos bsdtar/gzip predeterminados con `COPYFILE_DISABLE=1`, no instaladores. Identidades y tamaños en `packages/merged-aacd3871-current-editor/sizes.json`.
 
-## Bloqueo restante y alcance
+## Calificación relativa final y bloqueo restante
 
-La pantalla estaba desbloqueada, pero el preflight de esta ronda observó dos ventanas de SecurityAgent. Una ocupa (830,209), 260×337 en una pantalla de 1920×1080: no queda un rectángulo libre del mínimo de la app, 960×600. También sigue registrada una superficie de Notification Center de pantalla completa por encima de las aplicaciones. No se tocó ningún diálogo, permiso, ajuste ni proceso ajeno. La ronda anterior ya había intentado dos inspecciones de solo lectura —capturar esa ventana y una región— y ambas fallaron; no se ignoró la superposición por nombre. Evidencia: `merged-checks/preflight.json` y el informe de calificación anterior.
+Se aplicó la enmienda autorizada **relative comparison, window possibly covered**: misma geometría, obstrucción estable por muestra e idéntica entre brazos, foco emulado, flags fijos de lanzamiento y rAF visible cercano a los 100 Hz de la pantalla. No se relajaron las cotas ni se mezclaron intentos de pares. El arnés final corresponde a `e1615a9a`.
 
-Por ello no se ejecutó la comparación final de Inicio/editor/documento normal/10.065 capas, arranque ni guardado de app, ni se reasignaron los resultados históricos a estos paquetes. Los controles dependientes de foco nativo siguen pendientes bajo la enmienda autorizada; no se presentan como fallos de Bun. El solicitante de SecurityAgent no se ha determinado. Se liberaron los candados y no quedan cargas propias activas.
+Tras unas 2 h 40 min se detuvo la serie por rechazos recurrentes en ambos brazos. El cuarto lote terminó por el límite temporal del ejecutor. El ledger contiene 174 entradas, 61 individualmente válidas y 36 de calentamiento. Solo cuentan los pares completos aceptados: arranque 4/10, guardado 4/10, Inicio 1/10; editor, documento normal y 10.065 capas 0/10. No hay medianas finales de app ni afirmación de ahorro global. Incluso la memoria parcial de Inicio/guardado queda «unproven» por cotas superiores incompletas.
 
-La revisión final amplia de código/seguridad y la publicación siguen pendientes hasta cerrar o resolver expresamente este bloqueo. La revisión del nuevo arnés sí se realizó y su hallazgo se corrigió. macOS x64, Windows y Linux permanecen **configurados, no verificados**; no se lanzó el workflow remoto. No se acreditan proveedores con credenciales, asociaciones instaladas, notificaciones nativas ni segunda pantalla. La evidencia anterior de esas áreas conserva el alcance descrito en `nightly-bun-final-qualification.md`.
+Recuento directo del ledger: 81 motivos de cambio de obstrucción, 69 de hueco de muestreo y 7 restantes; un intento puede tener varios motivos. Los huecos registrados van de 204 a 1.038 ms y el retraso del bucle alcanza 386 ms. Los cambios de superficies registrados, incluida la preparación, pertenecen a Dock (113 corridas) y T3 Code Nightly (3). La presencia de SecurityAgent no demuestra que causara estos cambios; no se tocó ningún diálogo o proceso ajeno. En los pares aceptados la ventana se declaró visible, con geometría 80,80,1440×900 y rAF cercano a 100 fps.
+
+Evidencia local: `.factory/nightly-bun-final/covered-qualified/63871503ec977ba9/`, con ledger, raw y resumen `complete:false`. Estado saneado: `nightly-bun-results/final-covered-status.json`. El ejecutor confirmó el cierre de sus cargas y la liberación de su candado; conservó tres perfiles de diagnóstico. No se reanuda automáticamente la misma serie ni se rebajan sus controles.
+
+La suite Node final sobre `e1615a9a`, con concurrencia 8 y Chrome configurado, terminó en unos 186 s: **7.480 pruebas, 7.477 pasan, 2 fallan, 1 omitida**. Son los dos fallos de sockets contrastados con `d6b20087` (`fixtureServer` y `spawnSecurity`). `teamRuntime` pasa y no deja hijos. El intento anterior con concurrencia predeterminada quedó incompleto por timeout de `teamRuntime`; no se presenta como verde. Typecheck y 55 pruebas focalizadas del arnés pasan. El código de producto no cambió desde los paquetes acreditados; la suite Bun anterior conserva el alcance de la tabla.
+
+Las revisiones independientes amplias de corrección y seguridad están completas. Se corrigió la lectura de contenido de un candado ajeno y tres casos de contabilidad del colector cubierto: reapertura de identidad desconocida, CPU previa a la promoción de procesos y doble cómputo de externos declarados. Los controles históricos v7 no cambiaron. Detalles del diagnóstico y de las revisiones en `nightly-bun-amended-qualification.md`.
+
+La publicación permanece pausada por la calificación incompleta. macOS x64, Windows y Linux están **configurados, no verificados**; no se lanzó el workflow remoto. Foco/teclado nativo, diálogo gráfico de salida, proveedores con credenciales, asociaciones instaladas, notificaciones y segunda pantalla mantienen sus límites anteriores. No se hizo push, PR ni instalación.
