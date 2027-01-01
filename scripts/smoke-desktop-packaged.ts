@@ -208,11 +208,17 @@ const exited = (child: ChildProcess, ms: number) =>
 
 /**
  * Cierre normal de la app. En Windows `kill("SIGTERM")` termina el proceso sin guardar ni devolver 0; `taskkill` sin
- * `/F` pide cerrar la ventana, como la persona con la ×.
+ * `/F` pide cerrar la ventana, como la persona con la ×, pero solo la de encima: se repite mientras quede alguna (aquí,
+ * la del snapshot y la del editor). Sin ventanas no se insiste: el guardado y la salida son cosa de la app.
  */
-function requestQuit(child: ChildProcess) {
-  if (os === "win") execFileSync("taskkill", ["/PID", String(child.pid)], { stdio: "ignore", timeout: 10_000 });
-  else child.kill("SIGTERM");
+async function requestQuit(child: ChildProcess) {
+  if (os !== "win") return void child.kill("SIGTERM");
+  for (let i = 0; i < 10 && child.exitCode === null; i++) {
+    const open = await targets(cdpPort).then((all) => all.some((t) => t.type === "page"), () => false);
+    if (!open) return;
+    try { execFileSync("taskkill", ["/PID", String(child.pid)], { stdio: "ignore", timeout: 10_000 }); } catch { /* ya no tiene ventanas */ }
+    await sleep(500);
+  }
 }
 
 /** Espera el cierre pedido; si no llega, deja dicho qué sigue vivo (ventanas, servidor, procesos) antes de fallar. */
@@ -633,7 +639,7 @@ try {
   // 7 · Cerrar con cambios pendientes (dentro del debounce de 250 ms) y comprobar que se guardan.
   await rpc("batch", { agent: "Tú", docId: activeId, ops: [{ op: "insert", node: { id: "shutdown-save", type: "rect", width: 10, height: 10 } }] });
   cdp.close();
-  requestQuit(app);
+  await requestQuit(app);
   await expectCleanQuit(app);
   await assert.rejects(fetch(`${origin}/api/health`, { signal: AbortSignal.timeout(1000) }), "el servidor debe parar con la app");
   report.quit = "ok";
@@ -689,7 +695,7 @@ try {
   assert.ok(existsSync(join(dirs.userData, "server.log")));
   report.persistence = "ok";
   cdp.close();
-  requestQuit(reopened);
+  await requestQuit(reopened);
   await expectCleanQuit(reopened);
   await sleep(500);
   const leftovers = await processesOfApp();
