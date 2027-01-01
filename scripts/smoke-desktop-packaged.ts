@@ -227,8 +227,7 @@ async function expectCleanQuit(child: ChildProcess) {
     const windows = await targets(cdpPort).then((all) => all.map((t) => `${t.type} ${t.url.slice(0, 80)}`), String);
     const health = await fetch(`${origin}/api/health`, { signal: AbortSignal.timeout(1000) }).then((r) => r.status, String);
     const log = await readFile(join(dirs.userData, "server.log"), "utf8").catch(String);
-    const processes = os !== "win" ? await processesOfApp()
-      : ["jav-backend.exe", `${PRODUCT_NAME}.exe`].map((name) => execFileSync("tasklist", ["/FI", `IMAGENAME eq ${name}`, "/FO", "CSV", "/NH"], { encoding: "utf8" }).trim());
+    const processes = await processesOfApp().catch(String);
     console.error("La app no cerró:", JSON.stringify({ windows, health, processes, serverLog: log.slice(-3000) }, null, 1));
     throw error;
   });
@@ -285,8 +284,14 @@ const wsCall = (msg: object, match: string, ms = 20_000) => `new Promise((resolv
 })`;
 
 async function processesOfApp(): Promise<string[]> {
-  if (os === "win") return [];
   const appRoot = os === "mac" ? resolve(exe, "..", "..", "..") : resolve(exe, "..");
+  if (os === "win") {
+    // «pid ruta» de cada ejecutable del paquete (app y `jav-backend.exe`), como `pgrep`. Si la consulta falla, la prueba
+    // falla: una lista vacía por error pasaría por «sin huérfanos». La ruta va por el entorno, no dentro de la orden.
+    const query = "$ErrorActionPreference='Stop'; Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($env:JAV_SMOKE_ROOT, 'OrdinalIgnoreCase') } | ForEach-Object { [string]$_.ProcessId + ' ' + $_.ExecutablePath }";
+    return execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", query], { encoding: "utf8", timeout: 30_000, env: { ...process.env, JAV_SMOKE_ROOT: `${appRoot}\\` } })
+      .split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  }
   try {
     return execFileSync("pgrep", ["-fl", appRoot], { encoding: "utf8" }).trim().split("\n").filter(Boolean);
   } catch {
@@ -303,6 +308,7 @@ try {
   const app = launch([first]);
   let cdp = await editorPage();
   report.firstWindowMs = Math.round(performance.now() - t0);
+  assert.ok((await processesOfApp()).length > 0, "la búsqueda de procesos debe ver la app abierta; si no, «sin huérfanos» no probaría nada");
   const channelHealth = (await (await fetch(`${origin}/api/health`, { signal: AbortSignal.timeout(2000) })).json()) as { channel?: string; instance?: string };
   assert.equal(channelHealth.channel, channel, "el servidor debe ser del canal del paquete");
   const title = await cdp.eval<string>("document.title");
