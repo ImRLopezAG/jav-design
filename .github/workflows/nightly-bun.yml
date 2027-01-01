@@ -143,7 +143,8 @@ jobs:
         run: |
           test -f "release-nightly/$UNPACKED-receipt.json"
           # tar conserva permisos de ejecución y enlaces de los bundles de macOS.
-          tar -C release-nightly -czf "$RUNNER_TEMP/nightly-bun/package.tar.gz" "$UNPACKED" "$UNPACKED-receipt.json"
+          # Por la salida estándar: el tar de Git en Windows lee `D:\…` como un equipo remoto.
+          tar -C release-nightly -czf - "$UNPACKED" "$UNPACKED-receipt.json" > "$RUNNER_TEMP/nightly-bun/package.tar.gz"
           cp "release-nightly/$UNPACKED-receipt.json" "$RUNNER_TEMP/nightly-bun/receipt.json"
       - name: Upload package and receipts
         if: always()

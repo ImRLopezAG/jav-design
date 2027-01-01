@@ -50,7 +50,7 @@ test("cada celda prueba el bytecode del paquete y sube el paquete ejecutable con
   assert.match(source, /BUN_JSC_verboseDiskCache: "1"/);
   assert.match(source, /handoff --help/);
   assert.match(source, /grep -q "Cache hit for sourceCode"/);
-  assert.match(source, /tar -C release-nightly -czf "\$RUNNER_TEMP\/nightly-bun\/package\.tar\.gz" "\$UNPACKED" "\$UNPACKED-receipt\.json"/);
+  assert.match(source, /tar -C release-nightly -czf - "\$UNPACKED" "\$UNPACKED-receipt\.json" > "\$RUNNER_TEMP\/nightly-bun\/package\.tar\.gz"/);
   assert.match(source, /path: \$\{\{ runner\.temp \}\}\/nightly-bun\//);
 });
 

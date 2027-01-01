@@ -15,7 +15,7 @@ import assert from "node:assert/strict";
 import { NATIVE_EDIT_SCOPE } from "../desktop/editScope.ts";
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
-import { chmod, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { arch, platform, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -132,7 +132,9 @@ const { exe, resources } = appPaths();
 // `--backend node|bun|bun-embedded`: el manifiesto debe declararlo; con `bun-embedded`, sin bundles externos.
 const selected = selectPackage({ exe, resources, appRoot: os === "mac" ? resolve(exe, "..", "..", "..") : resolve(exe, "..") }, { ...expectationFromArgs(argv), channel });
 const buildIdentity = selected.manifest;
-const tmp = await mkdtemp(join(tmpdir(), "jav-desktop-native-"));
+// Windows puede dar %TEMP% con nombre corto 8.3 (`RUNNER~1`): `compare` lo rechaza con razón, como cualquier ruta que no
+// sea la real. En macOS y Linux se conserva la ruta tal cual.
+const tmp = await mkdtemp(join(os === "win" ? await realpath(tmpdir()) : tmpdir(), "jav-desktop-native-"));
 const dirs = Object.fromEntries(
   ["docs", "userData", "private", "fonts", "skills", "models", "downloads", "exports", "inbox", "agent", "channels"].map((d) => [d, join(tmp, d)]),
 ) as Record<"docs" | "userData" | "private" | "fonts" | "skills" | "models" | "downloads" | "exports" | "inbox" | "agent" | "channels", string>;
@@ -490,7 +492,7 @@ try {
     buildId: buildIdentity.buildId, buildIdAfter: buildIdentity.buildId }));
   // La referencia ya está autorizada para este contexto: compare no vuelve a preguntar.
   const compareRun = await handoffConsent("none", ["compare", contextId, "320", "actual.png", "medidas.json", "jav-compare"]);
-  assert.equal(compareRun.code, 0, `compare: ${compareRun.err.slice(0, 300)}`);
+  assert.equal(compareRun.code, 0, `compare: ${compareRun.err.slice(0, 300)} ${compareRun.out.slice(0, 500)}`);
   const compared = JSON.parse(compareRun.out);
   // Comparable: mismo contexto, revisión, escala y tamaño. El veredicto de píxeles (dos renderizadores) se registra.
   assert.ok(compared.status === "match" || compared.status === "different", `veredicto no comparable: ${compared.status} · ${compared.reason}`);
