@@ -12,6 +12,10 @@ La superficie interactiva se ancla a los cuatro bordes del `main` ya posicionado
 
 No añadir un vaciado síncrono en cada movimiento ni en el pan. Los casos de dos capas superpuestas, liberación del ámbito y restauración por selección, edición y captura se comprueban con `overviewModel.test.ts`, `overviewMount.test.ts` y `cullModel.test.ts`. Las pruebas usan Node y dobles de impacto y no acreditan píxeles de navegador.
 
+## Lectura del estado por nodo
+
+`NodeView` lee patch, estado de edición y patch de máscara mediante `useNodeViewState`, con instantánea estable y notificación por id. Los cambios ajenos no despiertan el nodo, y los cambios simultáneos propios/de máscara producen un solo aviso. No modifica el árbol DOM, estilos, selección ni el camino de exportación. La prueba `tests/editor/state/renderStore.test.ts` cubre reemplazo de máscara, edición, ids reutilizados, desconexión y avisos simultáneos. Ver el contrato de invalidación en [rendimiento](performance.md).
+
 ## Atajos de teclado
 
 Inicio, el menú, la paleta y «?» abren el mismo diálogo de Arc. `app/ShortcutsDialog.tsx` carga `features/shortcuts/` bajo demanda y conserva el diálogo durante la salida. Desde Inicio se mantiene el proyecto seleccionado y el foco vuelve al control que abrió la ayuda. Escape borra primero la consulta o la selección de una acción y después cierra la ayuda.

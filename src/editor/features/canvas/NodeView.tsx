@@ -21,19 +21,17 @@ import { IconGlyph } from "../../ui/IconGlyph.tsx";
 import { segmentCss, textSegments, type TextRun } from "../../../core/model/textRuns.ts";
 const EditableText = lazy(() => import("./EditableText.tsx"));
 import { useEditor } from "../../state/store.ts";
-import { useRenderDocumentState, useRenderNodeState } from "../../state/renderStore.ts";
+import { useNodeViewState, useRenderDocumentState } from "../../state/renderStore.ts";
 import { ThemeModesContext, useInheritedModes } from "./themeModes.tsx";
 
 const DataNodeView = lazy(() => import("../data/DataNodeView.tsx"));
 const CodeLayerSurface = lazy(() => import("../codeLayers/CodeLayerSurface.tsx"));
 
 export const NodeView = memo(function CanvasNode({ node, parentLayout, instance, codeSurface, overview }: { node: JavNode; parentLayout: ParentLayout; instance?: boolean; codeSurface?: boolean; overview?: boolean }) {
-  const patch = useRenderNodeState(node.id, (s) => s.patches[node.id]);
-  const editing = useRenderNodeState(node.id, (s) => s.editingText === node.id);
   // Grupo de máscara (spec 023): su recorte sale del primer hijo, así que los cambios temporales de ese hijo
   // (arrastrar, redimensionar) tienen que llegar aquí para que el recorte siga a la máscara en vivo.
   const maskId = node.type === "group" && node.children?.[0]?.mask ? node.children[0].id : undefined;
-  const maskPatch = useRenderNodeState(maskId, (s) => (maskId ? s.patches[maskId] : undefined));
+  const { patch, editing, maskPatch } = useNodeViewState(node.id, maskId);
   const n = patch ? { ...node, ...patch } : node;
   // Solo para el estilo: el modelo del nodo y sus hijos no cambian.
   const styled = maskPatch && n.children ? { ...n, children: [{ ...n.children[0]!, ...maskPatch }, ...n.children.slice(1)] } : n;
