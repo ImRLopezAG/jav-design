@@ -204,6 +204,15 @@ const exited = (child: ChildProcess, ms: number) =>
     child.once("exit", (code) => (clearTimeout(t), r(code)));
   });
 
+/**
+ * Cierre normal de la app. En Windows `kill("SIGTERM")` termina el proceso sin guardar ni devolver 0; `taskkill` sin
+ * `/F` pide cerrar la ventana, como la persona con la ×.
+ */
+function requestQuit(child: ChildProcess) {
+  if (os === "win") execFileSync("taskkill", ["/PID", String(child.pid)], { stdio: "ignore", timeout: 10_000 });
+  else child.kill("SIGTERM");
+}
+
 async function rpc<T>(method: string, params: Record<string, unknown> = {}): Promise<T> {
   const res = await fetch(`${origin}/api/rpc`, {
     method: "POST",
@@ -608,7 +617,7 @@ try {
   // 7 · Cerrar con cambios pendientes (dentro del debounce de 250 ms) y comprobar que se guardan.
   await rpc("batch", { agent: "Tú", docId: activeId, ops: [{ op: "insert", node: { id: "shutdown-save", type: "rect", width: 10, height: 10 } }] });
   cdp.close();
-  app.kill("SIGTERM");
+  requestQuit(app);
   assert.equal(await exited(app, 15_000), 0, "la app debe cerrar con 0");
   await assert.rejects(fetch(`${origin}/api/health`, { signal: AbortSignal.timeout(1000) }), "el servidor debe parar con la app");
   report.quit = "ok";
@@ -664,7 +673,7 @@ try {
   assert.ok(existsSync(join(dirs.userData, "server.log")));
   report.persistence = "ok";
   cdp.close();
-  reopened.kill("SIGTERM");
+  requestQuit(reopened);
   assert.equal(await exited(reopened, 15_000), 0);
   await sleep(500);
   const leftovers = await processesOfApp();

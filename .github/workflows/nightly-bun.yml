@@ -72,6 +72,16 @@ jobs:
       - name: Build Nightly with the embedded bytecode backend
         shell: bash
         run: npm run desktop:build -- --channel nightly
+      # Los runners de Ubuntu restringen los espacios de nombres sin privilegios: Chromium usa su ayudante setuid, con los
+      # permisos que pone una instalación real. Nunca se prueba con --no-sandbox.
+      - name: Configure the Linux sandbox helper
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          UNPACKED: release-nightly/${{ matrix.unpacked }}
+        run: |
+          sudo chown root:root "$UNPACKED/chrome-sandbox"
+          sudo chmod 4755 "$UNPACKED/chrome-sandbox"
       - name: Smoke the packaged server, MCP and handoff
         shell: bash
         run: |

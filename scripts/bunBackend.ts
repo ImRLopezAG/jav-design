@@ -166,7 +166,8 @@ export async function smokeEmbeddedCodeCompiler(root: string, bun: string, vendo
       ...options, outfile: join(stage, "probe.mjs"),
       stdin: { contents: 'import { compileCode } from "./src/server/code/compiler.ts"; process.stdout.write(JSON.stringify({ js: await compileCode(' + JSON.stringify(CODE_SMOKE_SOURCE) + ') }));', resolveDir: root, sourcefile: "probe.ts", loader: "ts" } });
     writeFileSync(join(stage, EMBEDDED_WORKERS.code), CODE_COMPILER_WORKER);
-    const bin = join(run, "probe");
+    // Bun añade `.exe` a la salida en Windows.
+    const bin = join(run, process.platform === "win32" ? "probe.exe" : "probe");
     execFileSync(bun, ["build", "./probe.mjs", `./${EMBEDDED_WORKERS.code}`, ...BUN_COMPILE_FLAGS, ...BUN_EXTERNALS.flatMap(n => ["--external", n]), "--outfile", bin],
       { cwd: stage, stdio: ["ignore", "ignore", "inherit"], timeout: 180_000, env: { PATH: process.env.PATH ?? "", HOME: stage } });
     cpSync(join(vendorNodeModules, "esbuild-wasm"), join(run, "node_modules", "esbuild-wasm"), { recursive: true });
