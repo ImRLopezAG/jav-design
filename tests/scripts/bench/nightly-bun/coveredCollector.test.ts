@@ -34,7 +34,7 @@ const unk = (pid: number) => proc(pid, { ppid: 1, responsible: { kind: "error", 
 
 /** Sampler falso: `table(seq)` da la tabla de cada tick; el uso sale de los pedidos presentes con huella fija. */
 function fakeSampler(table: (seq: number) => CProcEntry[], o: { unreadable?: Set<number>; footprint?: (pid: number) => number; cpuPerTick?: number } = {}) {
-  let seq = 0, mono = 0, coalSeq = 0, started = 1;
+  let seq = 0, mono = 0, coalSeq = 0;
   return {
     async tick(members: readonly { pid: number; startUs: number }[]): Promise<CTickRead> {
       seq++; mono += MS;
@@ -49,7 +49,7 @@ function fakeSampler(table: (seq: number) => CProcEntry[], o: { unreadable?: Set
     },
     async coalitions(ms: readonly { pid: number; startUs: number }[]): Promise<CCoalitionRead> {
       coalSeq++; mono += 99 * MS;
-      return { seq: coalSeq, monoNs: mono, usageSymbol: true, members: ms.map((m) => ({ ...m, resourceId: m.pid === ANC.pid ? 9 : 7, jetsamId: 0 })), usage: [{ id: 7, tasksStarted: started, tasksExited: 0, timeNonemptyNs: 0, cpuNs: coalSeq * 1000 }], errors: [], usageErrors: [] };
+      return { seq: coalSeq, monoNs: mono, usageSymbol: true, members: ms.map((m) => ({ ...m, resourceId: m.pid === ANC.pid ? 9 : 7, jetsamId: 0 })), usage: [{ id: 7, tasksStarted: 1, tasksExited: 0, timeNonemptyNs: 0, cpuNs: coalSeq * 1000 }], errors: [], usageErrors: [] };
     },
   };
 }
