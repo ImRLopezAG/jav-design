@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { compileMcp } from "../../src/server/mcpWeb.ts";
-import { BYTECODE_PROBE_ENV, buildEmbeddedBackend, embeddedInventoryProblems, freePort, pinnedBun, smokeBackendServer, smokeEmbeddedCodeCompiler, smokeHandoffBinary, smokeMcpBinary } from "../../scripts/bunBackend.ts";
+import { BYTECODE_HIT, BYTECODE_PROBE_ENV, bytecodeHitCounter, buildEmbeddedBackend, embeddedInventoryProblems, freePort, pinnedBun, smokeBackendServer, smokeEmbeddedCodeCompiler, smokeHandoffBinary, smokeMcpBinary } from "../../scripts/bunBackend.ts";
 import { PACKAGED_BACKEND_BINARY } from "../../src/server/mcpInstance.ts";
 import { PINNED_BUN } from "../../scripts/desktopBuild.ts";
 
@@ -120,3 +120,12 @@ test("el ejecutable de Bun en Resources/server de Nightly deriva el canal Nightl
     const out = JSON.parse(execFileSync(bin, { encoding: "utf8", env: { PATH: "/usr/bin:/bin" } })) as { channel: string; exports: string };
     assert.deepEqual(out, { channel: "nightly", exports: "/h/.jav-design-nightly/exports" });
   });
+
+test("los aciertos de bytecode se cuentan una vez aunque el registro llegue partido", () => {
+  const log = `[Disk Cache] ${BYTECODE_HIT}\n\n[Disk Cache] Cache miss for sourceCode\n${BYTECODE_HIT}${BYTECODE_HIT}\n`;
+  for (let size = 1; size <= log.length; size++) {
+    const counter = bytecodeHitCounter();
+    for (let i = 0; i < log.length; i += size) counter.push(log.slice(i, i + size));
+    assert.equal(counter.hits, 3, `trozos de ${size}`);
+  }
+});

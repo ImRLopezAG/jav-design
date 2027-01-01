@@ -137,6 +137,19 @@ export async function buildEmbeddedBackend(root: string, outFile: string, bun: s
 export const BYTECODE_HIT = "Cache hit for sourceCode";
 export const BYTECODE_PROBE_ENV = { BUN_JSC_verboseDiskCache: "1" } as const;
 export const bytecodeHits = (log: string) => log.split(BYTECODE_HIT).length - 1;
+/** Aciertos de un registro que llega a trozos: en Windows Bun escribe la línea en varias partes y el texto queda partido. */
+export function bytecodeHitCounter() {
+  let hits = 0, tail = "";
+  return {
+    push(chunk: string) {
+      const text = tail + chunk;
+      hits += bytecodeHits(text);
+      // Solo lo que puede ser el principio de otro acierto; más corto que la marca, nunca se cuenta dos veces.
+      tail = text.slice(text.lastIndexOf(BYTECODE_HIT) < 0 ? 0 : text.lastIndexOf(BYTECODE_HIT) + BYTECODE_HIT.length).slice(-(BYTECODE_HIT.length - 1));
+    },
+    get hits() { return hits; },
+  };
+}
 
 /** Entrega real desde el ejecutable: `handoff --help` sale con 0 y usa el bytecode. */
 export function smokeHandoffBinary(command: string): { code: number; bytecodeHits: number; log: string } {
@@ -243,8 +256,8 @@ export async function smokeBackendServer(command: string, args: readonly string[
       JAV_DIST_DIR: dist, JAV_MCP_BUNDLE: join(dirname(command), "mcp.mjs"), JAV_EXPORT_ROOT: join(home, "exports"), JAV_AGENT_WORKDIR: join(home, "work"), JAV_FONTS_OFFLINE: "1", JAV_SPAWN: "0", JAV_INSTANCE_ID: "smoke", ...extraEnv },
   });
   let err = "";
-  let hits = 0;
-  child.stderr!.setEncoding("utf8").on("data", (c: string) => { hits += bytecodeHits(c); if (err.length < 8192) err += c; });
+  const bytecode = bytecodeHitCounter();
+  child.stderr!.setEncoding("utf8").on("data", (c: string) => { bytecode.push(c); if (err.length < 8192) err += c; });
   const exited = new Promise<number | null>(resolve => child.once("close", code => resolve(code)));
   try {
     const deadline = Date.now() + ms;
@@ -258,7 +271,7 @@ export async function smokeBackendServer(command: string, args: readonly string[
     child.send({ type: "jav:shutdown" });
     const code = await Promise.race([exited, new Promise<"timeout">(r => setTimeout(() => r("timeout"), 10_000))]);
     if (code !== 0) throw new Error(`El servidor de Bun no salió limpio tras jav:shutdown (${code}): ${err.slice(0, 2000)}`);
-    return { code, bytecodeHits: hits };
+    return { code, bytecodeHits: bytecode.hits };
   } finally {
     if (child.exitCode === null && child.signalCode === null) { child.kill("SIGKILL"); await exited; }
     rmSync(home, { recursive: true, force: true });
@@ -284,7 +297,7 @@ export async function smokeMcpBinary(command: string, args: readonly string[] = 
   };
   let timer: ReturnType<typeof setTimeout> | undefined;
   let resultInfo: { name: string | undefined; code: number } | undefined;
-  let hits = 0;
+  const bytecode = bytecodeHitCounter();
   try {
     let out = "";
     const reply = new Promise<{ result?: { serverInfo?: { name?: string } } }>((resolve, reject) => {
@@ -308,7 +321,7 @@ export async function smokeMcpBinary(command: string, args: readonly string[] = 
       });
       child.once("close", () => reject(new Error("El MCP terminó antes de responder")));
     });
-    child.stderr.setEncoding("utf8").on("data", (c: string) => { hits += bytecodeHits(c); });
+    child.stderr.setEncoding("utf8").on("data", (c: string) => { bytecode.push(c); });
     child.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "jav-smoke", version: "0" } } }) + "\n");
     const init = await reply;
     child.stdin.end();
@@ -325,7 +338,7 @@ export async function smokeMcpBinary(command: string, args: readonly string[] = 
     if (closed) rmSync(home, { recursive: true, force: true });
   }
   if (!closed) throw new Error("El MCP de prueba no cerró; se conserva su perfil temporal");
-  return Object.keys(extraEnv).length ? { ...resultInfo!, bytecodeHits: hits } : resultInfo!;
+  return Object.keys(extraEnv).length ? { ...resultInfo!, bytecodeHits: bytecode.hits } : resultInfo!;
 }
 
 /** Puerto libre en 127.0.0.1 para el smoke del servidor (nunca los de Jav). */
