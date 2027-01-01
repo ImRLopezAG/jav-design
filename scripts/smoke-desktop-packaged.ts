@@ -215,6 +215,20 @@ function requestQuit(child: ChildProcess) {
   else child.kill("SIGTERM");
 }
 
+/** Espera el cierre pedido; si no llega, deja dicho qué sigue vivo (ventanas, servidor, procesos) antes de fallar. */
+async function expectCleanQuit(child: ChildProcess) {
+  const code = await exited(child, 15_000).catch(async (error: unknown) => {
+    const windows = await targets(cdpPort).then((all) => all.map((t) => `${t.type} ${t.url.slice(0, 80)}`), String);
+    const health = await fetch(`${origin}/api/health`, { signal: AbortSignal.timeout(1000) }).then((r) => r.status, String);
+    const log = await readFile(join(dirs.userData, "server.log"), "utf8").catch(String);
+    const processes = os !== "win" ? await processesOfApp()
+      : ["jav-backend.exe", `${PRODUCT_NAME}.exe`].map((name) => execFileSync("tasklist", ["/FI", `IMAGENAME eq ${name}`, "/FO", "CSV", "/NH"], { encoding: "utf8" }).trim());
+    console.error("La app no cerró:", JSON.stringify({ windows, health, processes, serverLog: log.slice(-3000) }, null, 1));
+    throw error;
+  });
+  assert.equal(code, 0, "la app debe cerrar con 0");
+}
+
 async function rpc<T>(method: string, params: Record<string, unknown> = {}): Promise<T> {
   const res = await fetch(`${origin}/api/rpc`, {
     method: "POST",
@@ -620,7 +634,7 @@ try {
   await rpc("batch", { agent: "Tú", docId: activeId, ops: [{ op: "insert", node: { id: "shutdown-save", type: "rect", width: 10, height: 10 } }] });
   cdp.close();
   requestQuit(app);
-  assert.equal(await exited(app, 15_000), 0, "la app debe cerrar con 0");
+  await expectCleanQuit(app);
   await assert.rejects(fetch(`${origin}/api/health`, { signal: AbortSignal.timeout(1000) }), "el servidor debe parar con la app");
   report.quit = "ok";
 
@@ -676,7 +690,7 @@ try {
   report.persistence = "ok";
   cdp.close();
   requestQuit(reopened);
-  assert.equal(await exited(reopened, 15_000), 0);
+  await expectCleanQuit(reopened);
   await sleep(500);
   const leftovers = await processesOfApp();
   assert.deepEqual(leftovers, [], `procesos huérfanos: ${leftovers.join(" | ")}`);
