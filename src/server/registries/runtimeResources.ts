@@ -1,9 +1,10 @@
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, win32 } from 'node:path';
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { trustedReactBundle } from '../code/compiler.ts';
+import { findExecutable, systemLookup, type Launch, type LookupEnv } from '../agents/process.ts';
 
 /** Solo dependencias de confianza fijadas aquí; jamás interpolar dependencies del registry en npm. */
 export const REGISTRY_RUNTIME_PACKAGES: Readonly<Record<string,string>> = {
@@ -12,6 +13,18 @@ export const REGISTRY_RUNTIME_PACKAGES: Readonly<Record<string,string>> = {
 export const REGISTRY_RUNTIME_IMPORTS = new Set(['react','react/jsx-runtime','react/jsx-dev-runtime',...Object.keys(REGISTRY_RUNTIME_PACKAGES)]);
 export interface RegistryRuntimeResources { trusted: string; modules: string[]; dispose():Promise<void> }
 const require=createRequire(import.meta.url);
+/**
+ * npm sin shell. Windows no ejecuta `npm.cmd` directamente (EINVAL) y ese archivo no es un atajo estándar: se lanza el
+ * `node.exe` de su misma carpeta con el `npm-cli.js` que instala Node al lado.
+ */
+export function npmLaunch(args:readonly string[],lookup:LookupEnv=systemLookup()):Launch{
+  if(lookup.platform!=='win32')return{command:'npm',args:[...args]};
+  const shim=findExecutable('npm.cmd',lookup);
+  const dir=shim&&win32.dirname(shim);
+  const node=dir&&win32.join(dir,'node.exe'),cli=dir&&win32.join(dir,'node_modules','npm','bin','npm-cli.js');
+  if(!node||!cli||!lookup.isFile(node)||!lookup.isFile(cli))throw Error('Registry: no se encontró npm junto a node.exe en el PATH');
+  return{command:node,args:[cli,...args]};
+}
 export async function prepareRegistryRuntimeResources(imports:Iterable<string>,signal:AbortSignal):Promise<RegistryRuntimeResources>{
   const packages=[...new Set(imports)].filter(id=>Object.hasOwn(REGISTRY_RUNTIME_PACKAGES,id));
   signal.throwIfAborted();
@@ -25,7 +38,8 @@ export async function prepareRegistryRuntimeResources(imports:Iterable<string>,s
   try{
     await writeFile(join(dir,'package.json'),JSON.stringify({private:true,dependencies:Object.fromEntries(packages.map(p=>[p,REGISTRY_RUNTIME_PACKAGES[p]]))}),{mode:0o600});
     await new Promise<void>((resolve,reject)=>{
-      const child=spawn(process.platform==='win32'?'npm.cmd':'npm',['install','--ignore-scripts','--no-audit','--no-fund','--registry=https://registry.npmjs.org','--userconfig='+join(dir,'.npmrc')],{
+      const npm=npmLaunch(['install','--ignore-scripts','--no-audit','--no-fund','--registry=https://registry.npmjs.org','--userconfig='+join(dir,'.npmrc')]);
+      const child=spawn(npm.command,npm.args,{
         cwd:dir,env:{PATH:process.env.PATH??'/usr/bin:/bin',HOME:dir,TMPDIR:dir,NODE_OPTIONS:'--max-old-space-size=384',npm_config_cache:join(dir,'.cache'),npm_config_globalconfig:join(dir,'.global-npmrc')},stdio:'ignore',windowsHide:true,detached:process.platform!=='win32',
       });
       const stop=()=>{try{if(process.platform!=='win32'&&child.pid)process.kill(-child.pid,'SIGKILL');else child.kill('SIGKILL');}catch{}};
