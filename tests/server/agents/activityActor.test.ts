@@ -11,7 +11,7 @@ import { createDocLocks } from "../../../src/server/api/docLocks.ts";
 import { createVersionsRpc } from "../../../src/server/api/versionsRpc.ts";
 import { SYSTEM_SIGNATURE } from "../../../src/core/agents/signature.ts";
 import { EditorHub } from "../../../src/server/editor/hub.ts";
-import { createActivityActors, withActor } from "../../../src/server/agents/activityActor.ts";
+import { bindActor, createActivityActors, withActor } from "../../../src/server/agents/activityActor.ts";
 import { createEditorMessageHandler, type EditorMessage } from "../../../src/server/editor/messages.ts";
 import { AttachmentStore } from "../../../src/server/storage/attachments.ts";
 import { DocStore } from "../../../src/server/storage/documents.ts";
@@ -153,7 +153,9 @@ test("trabajo de agente lanzado desde un mensaje de la persona: el límite expl�
   const runChild = (boundary: boolean, id: number, agent: string) => new Promise<void>((done, fail) => {
     const start = () => spawn(process.execPath, ["-e", "process.stdout.write('ok')"], { stdio: ["ignore", "pipe", "ignore"] });
     const child = boundary ? withActor("agent", start) : start();
-    child.stdout!.once("data", () => emit(id, agent));
+    // Node da a los eventos del hijo el contexto del `spawn` y Bun el del registro: solo el oyente ligado es fiable.
+    const onData = () => emit(id, agent);
+    child.stdout!.once("data", boundary ? bindActor("agent", onData) : onData);
     child.once("error", fail);
     child.once("close", () => done());
   });
@@ -168,6 +170,17 @@ test("trabajo de agente lanzado desde un mensaje de la persona: el límite expl�
     emit(5, "Jav Design");
   });
   assert.deepEqual([1, 2, 3, 4, 5].map(kind), ["agent", "agent", "agent", "human", "system"]);
+});
+
+test("un oyente ligado conserva su actor aunque el hijo se lance fuera de todo contexto", async () => {
+  const { emit, kind } = memoryActors();
+  const child = spawn(process.execPath, ["-e", "process.stdout.write('ok')"], { stdio: ["ignore", "pipe", "ignore"] });
+  await withActor("human", () => new Promise<void>((done, fail) => {
+    child.stdout!.once("data", bindActor("agent", () => emit(1, "Persona: Lucía")));
+    child.once("error", fail);
+    child.once("close", bindActor("agent", () => { emit(2, "Tú"); done(); }));
+  }));
+  assert.deepEqual([1, 2].map(kind), ["agent", "agent"]);
 });
 
 test("el actor fijado no se filtra a trabajo concurrente ni cambia con la firma", async () => {

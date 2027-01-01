@@ -1,0 +1,143 @@
+{
+  "scope": "diagnostic only; ps CPU resolution10ms; sample after timing; n1 each",
+  "records": [
+    {
+      "arm": "node",
+      "mode": "stdin",
+      "marks": [
+        {
+          "ms": 2,
+          "cpuSeconds": 0.09
+        },
+        {
+          "ms": 5003,
+          "cpuSeconds": 0.09
+        },
+        {
+          "ms": 15002,
+          "cpuSeconds": 0.09
+        },
+        {
+          "ms": 25002,
+          "cpuSeconds": 0.09
+        }
+      ],
+      "exited": true
+    },
+    {
+      "arm": "bun",
+      "mode": "stdin",
+      "marks": [
+        {
+          "ms": 1,
+          "cpuSeconds": 0.03
+        },
+        {
+          "ms": 5001,
+          "cpuSeconds": 0.03
+        },
+        {
+          "ms": 15003,
+          "cpuSeconds": 0.03
+        },
+        {
+          "ms": 25002,
+          "cpuSeconds": 0.03
+        }
+      ],
+      "exited": true
+    },
+    {
+      "arm": "node",
+      "mode": "mcp",
+      "marks": [
+        {
+          "ms": 2,
+          "cpuSeconds": 0.19
+        },
+        {
+          "ms": 5002,
+          "cpuSeconds": 0.2
+        },
+        {
+          "ms": 15005,
+          "cpuSeconds": 0.2
+        },
+        {
+          "ms": 25002,
+          "cpuSeconds": 0.2
+        }
+      ],
+      "exited": true
+    },
+    {
+      "arm": "bun",
+      "mode": "mcp",
+      "marks": [
+        {
+          "ms": 1,
+          "cpuSeconds": 0.09
+        },
+        {
+          "ms": 5003,
+          "cpuSeconds": 0.11
+        },
+        {
+          "ms": 15003,
+          "cpuSeconds": 0.14
+        },
+        {
+          "ms": 25000,
+          "cpuSeconds": 0.16
+        }
+      ],
+      "exited": true
+    },
+    {
+      "arm": "node",
+      "mode": "server",
+      "marks": [
+        {
+          "ms": 1,
+          "cpuSeconds": 0.25
+        },
+        {
+          "ms": 5002,
+          "cpuSeconds": 0.26
+        },
+        {
+          "ms": 15002,
+          "cpuSeconds": 0.26
+        },
+        {
+          "ms": 25000,
+          "cpuSeconds": 0.26
+        }
+      ],
+      "exited": true
+    },
+    {
+      "arm": "bun",
+      "mode": "server",
+      "marks": [
+        {
+          "ms": 1,
+          "cpuSeconds": 0.13
+        },
+        {
+          "ms": 5002,
+          "cpuSeconds": 0.15
+        },
+        {
+          "ms": 15002,
+          "cpuSeconds": 0.21
+        },
+        {
+          "ms": 25002,
+          "cpuSeconds": 0.24
+        }
+      ],
+      "exited": true
+    }
+  ]
+}

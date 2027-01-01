@@ -17,6 +17,8 @@ import { AgentRunner, type AgentRunnerOptions, type AttachmentAccess } from "../
 import { applyClaudeEvent, applyCodexEvent, lastAssistant, shortError } from "../../../src/server/agents/transcript.ts";
 import type { StoredAttachment } from "../../../src/server/storage/attachments.ts";
 import { threadCost } from "../../../src/core/agents/usage.ts";
+import { currentActorKind, withActor } from "../../../src/server/agents/activityActor.ts";
+import { EDITOR_SIGNATURE } from "../../../src/core/agents/signature.ts";
 
 const apiFixture = {
   id: "p-aaaaaaaaaa", label: "Local", model: "prueba", kind: "openai-compatible",
@@ -1883,4 +1885,27 @@ test("renombrar: el nombre de la persona sobrevive al reinicio y vacío vuelve a
     assert.equal(again.threads.get(t.id)!.renamed, undefined);
     assert.throws(() => again.rename("no-existe", "x"), /ya no existe/);
   });
+});
+
+test("un CLI real lanzado desde un mensaje de la persona emite sus eventos como agente", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "jav-agents-actor-"));
+  const bin = join(dir, "claude-actor");
+  // Lee el prompt y responde con un evento desconocido (latido) antes de salir.
+  await writeFile(bin, `#!${process.execPath}\nprocess.stdin.resume();process.stdin.on("end",()=>{process.stdout.write('{"type":"jav-probe"}\\n');});\n`, { mode: 0o755 });
+  const { store } = fakeStore(dir);
+  const runner = new AgentRunner(dir, {
+    port: 4573, mcp, attachments: store, bins: { claude: bin, codex: null },
+    context: async () => ({ docId: "d1", docName: "App", selection: [] }),
+  });
+  try {
+    const seen: string[] = [];
+    runner.on("heartbeat", () => seen.push("latido:" + currentActorKind(EDITOR_SIGNATURE)));
+    const settled = once(runner, "settled");
+    await withActor("human", () => runner.send({ provider: "claude", prompt: "hola" }));
+    await settled;
+    assert.deepEqual(seen.filter(s => s.startsWith("latido")), ["latido:agent"]);
+  } finally {
+    await runner.save();
+    await rm(dir, { recursive: true, force: true });
+  }
 });

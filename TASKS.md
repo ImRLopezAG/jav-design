@@ -731,3 +731,7 @@ Integración verificada en `829f8479d7afbc5736a79c599918c5c222c143da`; estados y
 - [x] U14 · Presets de entrega. Entregado con alcance reducido. Commit `a0adc8e4`; PR 37.
 - [x] U15 · B1: encuadre del prototipo. Entregado. Commit `d0882f5e`; PR 19.
 - [x] U16 · B2: atribución del actor. Entregado. Commit `a67755a8`; PR 22.
+
+## Nightly · backend Bun (calificación local en curso)
+
+- [ ] Completar calificación y medidas del backend embebido de Nightly. Runtime y límites V8 integrados en `3a65f853`; paridad de actor/checkpoints/zstd en `d4ec53a8`; contrato de comparación actual en `c7ceed55`. Smoke macOS arm64, workers, entrega, frames web y descargas acreditados parcialmente en `docs/research/nightly-bun-final-qualification.md`. Las suites completas conservan fallos documentados y contrastados con la base; faltan las verificaciones y medidas indicadas en el informe. No equivale a cierre de C/D ni a soporte nativo verificado de Windows/Linux.

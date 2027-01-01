@@ -1,0 +1,602 @@
+{
+  "config": {
+    "commit": "6cf0c6eb5ffa97ca28c0acace871c9cbcdb1232f",
+    "bun": {
+      "path": "bun",
+      "version": "1.5.0"
+    },
+    "entryHash": "9b49509aad352ccdb8eb884fce6c9d5c3bfe36060e9ae689a1a135f49934f570",
+    "measuredBinaryHash": "5fec2beb06c6cf964916759e53e8b8046907b912525c1ed3c57fa3174641bf09",
+    "payloadHashes": {
+      "server.mjs": "e5950ccefccc1d3b50ddc798e5f978046a3fbeaca39725f0bd821094d2d522b2",
+      "mcp.mjs": "84b16710f927a315aa3a93540266a50519df24745de8af3446968ceee452dcdc"
+    },
+    "arms": [
+      {
+        "name": "node",
+        "binary": "<workspace>/.factory/electrobun-baseline/4885001c9e343cbb3a9a2af99270fe3f4c84e01a/Jav Design Nightly.app/Contents/MacOS/Jav Design Nightly",
+        "serverDir": "<workspace>/.factory/electrobun-baseline/4885001c9e343cbb3a9a2af99270fe3f4c84e01a/Jav Design Nightly.app/Contents/Resources/server",
+        "node": true,
+        "flags": [
+          "ELECTRON_RUN_AS_NODE=1"
+        ],
+        "bytes": 33936,
+        "gzipBytes": 1508,
+        "sha256": "d18fae47ded520921b53adfad9db31fcee1a77d7a2d57b762264b5bbbafd48ee"
+      },
+      {
+        "name": "compile",
+        "binary": "<workspace>/.factory/nightly-bun-bytecode/compile/server/jav-backend",
+        "serverDir": "<workspace>/.factory/nightly-bun-bytecode/compile/server",
+        "node": false,
+        "flags": [
+          "build",
+          "<workspace>/.factory/nightly-bun-bytecode/jav-backend.ts",
+          "--compile",
+          "--target=bun",
+          "--define",
+          "JAV_BACKEND_ENTRY=true",
+          "--no-compile-autoload-dotenv",
+          "--no-compile-autoload-bunfig",
+          "--no-compile-autoload-tsconfig",
+          "--no-compile-autoload-package-json",
+          "--outfile",
+          "<workspace>/.factory/nightly-bun-bytecode/compile/server/jav-backend"
+        ],
+        "bytes": 139496658,
+        "gzipBytes": 68603561,
+        "sha256": "5fec2beb06c6cf964916759e53e8b8046907b912525c1ed3c57fa3174641bf09"
+      },
+      {
+        "name": "minify",
+        "binary": "<workspace>/.factory/nightly-bun-bytecode/minify/server/jav-backend",
+        "serverDir": "<workspace>/.factory/nightly-bun-bytecode/minify/server",
+        "node": false,
+        "flags": [
+          "build",
+          "<workspace>/.factory/nightly-bun-bytecode/jav-backend.ts",
+          "--compile",
+          "--target=bun",
+          "--define",
+          "JAV_BACKEND_ENTRY=true",
+          "--no-compile-autoload-dotenv",
+          "--no-compile-autoload-bunfig",
+          "--no-compile-autoload-tsconfig",
+          "--no-compile-autoload-package-json",
+          "--minify",
+          "--outfile",
+          "<workspace>/.factory/nightly-bun-bytecode/minify/server/jav-backend"
+        ],
+        "bytes": 139496658,
+        "gzipBytes": 68603507,
+        "sha256": "3e48d086ac1bbc0c1308a310cdc5571c4aa9cae9a8fc39af3bcd596e37c33a04"
+      },
+      {
+        "name": "bytecode",
+        "binary": "<workspace>/.factory/nightly-bun-bytecode/bytecode/server/jav-backend",
+        "serverDir": "<workspace>/.factory/nightly-bun-bytecode/bytecode/server",
+        "node": false,
+        "flags": [
+          "build",
+          "<workspace>/.factory/nightly-bun-bytecode/jav-backend.ts",
+          "--compile",
+          "--target=bun",
+          "--define",
+          "JAV_BACKEND_ENTRY=true",
+          "--no-compile-autoload-dotenv",
+          "--no-compile-autoload-bunfig",
+          "--no-compile-autoload-tsconfig",
+          "--no-compile-autoload-package-json",
+          "--minify",
+          "--bytecode",
+          "--format=esm",
+          "--outfile",
+          "<workspace>/.factory/nightly-bun-bytecode/bytecode/server/jav-backend"
+        ],
+        "bytes": 139777362,
+        "gzipBytes": 68762231,
+        "sha256": "1809ecffbb1608907910e89c5319618aae1ba875d4e59a79e38960cedff0959e"
+      }
+    ],
+    "compression": "/usr/bin/gzip -9 -n -c",
+    "nodeRuntimeNote": {
+      "loaderIsNotStandalone": true,
+      "framework": "<workspace>/.factory/electrobun-baseline/4885001c9e343cbb3a9a2af99270fe3f4c84e01a/Jav Design Nightly.app/Contents/Frameworks/Electron Framework.framework/Versions/A/Electron Framework",
+      "frameworkBytes": 202455488,
+      "frameworkGzipBytes": 85971359
+    }
+  },
+  "settleMs": 2000,
+  "idleMs": 2000,
+  "clients": 1,
+  "cells": [
+    {
+      "arm": "node",
+      "mode": "mcp",
+      "n": 10,
+      "metrics": {
+        "readyMs": {
+          "n": 10,
+          "median": 112.93012549999867,
+          "min": 100.50662499999453,
+          "max": 228.9632500000007
+        },
+        "cpuToReadySeconds": {
+          "n": 10,
+          "median": 0.12609725,
+          "min": 0.111603624,
+          "max": 0.190065916
+        },
+        "cpuReadyReadDelayMs": {
+          "n": 10,
+          "median": 23.21741650000331,
+          "min": 17.753916000016034,
+          "max": 75.20383300000685
+        },
+        "rssMiB": {
+          "n": 10,
+          "median": 107.0234375,
+          "min": 106.96875,
+          "max": 107.171875
+        },
+        "footprintMiB": {
+          "n": 10,
+          "median": 38.93086624145508,
+          "min": 38.89179229736328,
+          "max": 39.094940185546875
+        },
+        "idleCpuSeconds": {
+          "n": 10,
+          "median": 0,
+          "min": 0,
+          "max": 0
+        },
+        "cumulativeCpuSeconds": {
+          "n": 10,
+          "median": 0.12609725,
+          "min": 0.111603624,
+          "max": 0.190065916
+        },
+        "idleWindowMs": {
+          "n": 10,
+          "median": 1927,
+          "min": 1909,
+          "max": 1938
+        }
+      }
+    },
+    {
+      "arm": "node",
+      "mode": "server",
+      "n": 10,
+      "metrics": {
+        "readyMs": {
+          "n": 10,
+          "median": 214.04029149999587,
+          "min": 191.97325000001,
+          "max": 246.24941699998453
+        },
+        "cpuToReadySeconds": {
+          "n": 10,
+          "median": 0.2466929995,
+          "min": 0.220141958,
+          "max": 0.302341416
+        },
+        "cpuReadyReadDelayMs": {
+          "n": 10,
+          "median": 19.62629150000066,
+          "min": 18.585542000015266,
+          "max": 25.490875000017695
+        },
+        "rssMiB": {
+          "n": 10,
+          "median": 135.6640625,
+          "min": 135.5,
+          "max": 135.734375
+        },
+        "footprintMiB": {
+          "n": 10,
+          "median": 63.571571350097656,
+          "min": 63.51683807373047,
+          "max": 63.93882751464844
+        },
+        "idleCpuSeconds": {
+          "n": 10,
+          "median": 0,
+          "min": 0,
+          "max": 0
+        },
+        "cumulativeCpuSeconds": {
+          "n": 10,
+          "median": 0.2470434785,
+          "min": 0.220454958,
+          "max": 0.302673624
+        },
+        "idleWindowMs": {
+          "n": 10,
+          "median": 1928.5,
+          "min": 1915,
+          "max": 1940
+        },
+        "saveAckMs": {
+          "n": 10,
+          "median": 14.317813000001479,
+          "min": 12.838499999998021,
+          "max": 20.77754100000311
+        },
+        "saveMs": {
+          "n": 10,
+          "median": 315.46747950001736,
+          "min": 310.31737500001327,
+          "max": 333.20170900000085
+        }
+      }
+    },
+    {
+      "arm": "compile",
+      "mode": "mcp",
+      "n": 10,
+      "metrics": {
+        "readyMs": {
+          "n": 10,
+          "median": 95.3171250000014,
+          "min": 89.12383300001966,
+          "max": 105.06554199999664
+        },
+        "cpuToReadySeconds": {
+          "n": 10,
+          "median": 0.12121191649999999,
+          "min": 0.11418325,
+          "max": 0.141191374
+        },
+        "cpuReadyReadDelayMs": {
+          "n": 10,
+          "median": 22.2361874999915,
+          "min": 20.343207999998413,
+          "max": 30.287000000000262
+        },
+        "rssMiB": {
+          "n": 10,
+          "median": 73.453125,
+          "min": 72.875,
+          "max": 73.890625
+        },
+        "footprintMiB": {
+          "n": 10,
+          "median": 40.945987701416016,
+          "min": 40.67256164550781,
+          "max": 41.39131164550781
+        },
+        "idleCpuSeconds": {
+          "n": 10,
+          "median": 0.0023531665000000035,
+          "min": 0.0018462089999999876,
+          "max": 0.0028602919999999865
+        },
+        "cumulativeCpuSeconds": {
+          "n": 10,
+          "median": 0.132057041,
+          "min": 0.126321958,
+          "max": 0.149723333
+        },
+        "idleWindowMs": {
+          "n": 10,
+          "median": 1927,
+          "min": 1910,
+          "max": 1938
+        }
+      }
+    },
+    {
+      "arm": "compile",
+      "mode": "server",
+      "n": 10,
+      "metrics": {
+        "readyMs": {
+          "n": 10,
+          "median": 266.404416499985,
+          "min": 242.7253330000094,
+          "max": 490.8495410000032
+        },
+        "cpuToReadySeconds": {
+          "n": 10,
+          "median": 0.3197401245,
+          "min": 0.289590208,
+          "max": 0.429777833
+        },
+        "cpuReadyReadDelayMs": {
+          "n": 10,
+          "median": 20.870500000019092,
+          "min": 17.9320000000007,
+          "max": 91.35383400000865
+        },
+        "rssMiB": {
+          "n": 10,
+          "median": 148.609375,
+          "min": 145.328125,
+          "max": 150.75
+        },
+        "footprintMiB": {
+          "n": 10,
+          "median": 67.39139175415039,
+          "min": 65.7820053100586,
+          "max": 69.12577819824219
+        },
+        "idleCpuSeconds": {
+          "n": 10,
+          "median": 0.002436604499999967,
+          "min": 0.002013416999999962,
+          "max": 0.0038192499999999963
+        },
+        "cumulativeCpuSeconds": {
+          "n": 10,
+          "median": 0.3295421245,
+          "min": 0.298863083,
+          "max": 0.438851958
+        },
+        "idleWindowMs": {
+          "n": 10,
+          "median": 1934,
+          "min": 1924,
+          "max": 1956
+        },
+        "saveAckMs": {
+          "n": 10,
+          "median": 14.148707999993348,
+          "min": 11.352917000000161,
+          "max": 17.368916999999783
+        },
+        "saveMs": {
+          "n": 10,
+          "median": 276.2807915000012,
+          "min": 267.49729200001457,
+          "max": 286.0578330000135
+        }
+      }
+    },
+    {
+      "arm": "minify",
+      "mode": "mcp",
+      "n": 10,
+      "metrics": {
+        "readyMs": {
+          "n": 10,
+          "median": 98.12179149999793,
+          "min": 87.48741699999664,
+          "max": 137.1166249999951
+        },
+        "cpuToReadySeconds": {
+          "n": 10,
+          "median": 0.1259621455,
+          "min": 0.112805666,
+          "max": 0.183471249
+        },
+        "cpuReadyReadDelayMs": {
+          "n": 10,
+          "median": 23.438209000021743,
+          "min": 18.477708999998868,
+          "max": 39.612458999996306
+        },
+        "rssMiB": {
+          "n": 10,
+          "median": 73.390625,
+          "min": 73.15625,
+          "max": 75.0625
+        },
+        "footprintMiB": {
+          "n": 10,
+          "median": 41.10226058959961,
+          "min": 40.78193664550781,
+          "max": 41.625709533691406
+        },
+        "idleCpuSeconds": {
+          "n": 10,
+          "median": 0.002343937499999997,
+          "min": 0.0013995830000000098,
+          "max": 0.0032957080000000083
+        },
+        "cumulativeCpuSeconds": {
+          "n": 10,
+          "median": 0.1364887075,
+          "min": 0.122368291,
+          "max": 0.189368624
+        },
+        "idleWindowMs": {
+          "n": 10,
+          "median": 1926,
+          "min": 1915,
+          "max": 1992
+        }
+      }
+    },
+    {
+      "arm": "minify",
+      "mode": "server",
+      "n": 10,
+      "metrics": {
+        "readyMs": {
+          "n": 10,
+          "median": 256.8477920000005,
+          "min": 247.44016599998577,
+          "max": 1226.7064169999794
+        },
+        "cpuToReadySeconds": {
+          "n": 10,
+          "median": 0.299079708,
+          "min": 0.287435874,
+          "max": 0.702563041
+        },
+        "cpuReadyReadDelayMs": {
+          "n": 10,
+          "median": 18.464271000004373,
+          "min": 17.835083000012673,
+          "max": 219.54450000001816
+        },
+        "rssMiB": {
+          "n": 10,
+          "median": 150.3515625,
+          "min": 144,
+          "max": 153.703125
+        },
+        "footprintMiB": {
+          "n": 10,
+          "median": 68.57889175415039,
+          "min": 54.57890319824219,
+          "max": 71.46952819824219
+        },
+        "idleCpuSeconds": {
+          "n": 10,
+          "median": 0.0029588335000000077,
+          "min": 0.0016584170000000231,
+          "max": 0.0037831660000000045
+        },
+        "cumulativeCpuSeconds": {
+          "n": 10,
+          "median": 0.310775895,
+          "min": 0.301111791,
+          "max": 0.709169916
+        },
+        "idleWindowMs": {
+          "n": 10,
+          "median": 1928,
+          "min": 1907,
+          "max": 1948
+        },
+        "saveAckMs": {
+          "n": 10,
+          "median": 12.549916499992833,
+          "min": 11.218083999992814,
+          "max": 16.790791999999783
+        },
+        "saveMs": {
+          "n": 10,
+          "median": 273.97224999999526,
+          "min": 268.5981670000474,
+          "max": 289.7642080000078
+        }
+      }
+    },
+    {
+      "arm": "bytecode",
+      "mode": "mcp",
+      "n": 10,
+      "metrics": {
+        "readyMs": {
+          "n": 10,
+          "median": 96.82364549999329,
+          "min": 93.46649999998044,
+          "max": 147.97295799999847
+        },
+        "cpuToReadySeconds": {
+          "n": 10,
+          "median": 0.123771687,
+          "min": 0.118384124,
+          "max": 0.177232625
+        },
+        "cpuReadyReadDelayMs": {
+          "n": 10,
+          "median": 23.857667000003318,
+          "min": 19.037584000005154,
+          "max": 43.85866700002225
+        },
+        "rssMiB": {
+          "n": 10,
+          "median": 73.1015625,
+          "min": 72.875,
+          "max": 74.15625
+        },
+        "footprintMiB": {
+          "n": 10,
+          "median": 40.844425201416016,
+          "min": 40.54756164550781,
+          "max": 41.17256164550781
+        },
+        "idleCpuSeconds": {
+          "n": 10,
+          "median": 0.0022414999999999935,
+          "min": 0.0011910830000000094,
+          "max": 0.002914625000000004
+        },
+        "cumulativeCpuSeconds": {
+          "n": 10,
+          "median": 0.13639618650000002,
+          "min": 0.126319041,
+          "max": 0.182494457
+        },
+        "idleWindowMs": {
+          "n": 10,
+          "median": 1927.5,
+          "min": 1915,
+          "max": 1987
+        }
+      }
+    },
+    {
+      "arm": "bytecode",
+      "mode": "server",
+      "n": 10,
+      "metrics": {
+        "readyMs": {
+          "n": 10,
+          "median": 261.7154380000138,
+          "min": 247.38495899998816,
+          "max": 287.77666699999827
+        },
+        "cpuToReadySeconds": {
+          "n": 10,
+          "median": 0.3119453745,
+          "min": 0.293253791,
+          "max": 0.342122666
+        },
+        "cpuReadyReadDelayMs": {
+          "n": 10,
+          "median": 19.875145999994857,
+          "min": 17.78725000002305,
+          "max": 25.50870799999757
+        },
+        "rssMiB": {
+          "n": 10,
+          "median": 148.671875,
+          "min": 147.03125,
+          "max": 150.875
+        },
+        "footprintMiB": {
+          "n": 10,
+          "median": 67.1569938659668,
+          "min": 63.500755310058594,
+          "max": 68.81327819824219
+        },
+        "idleCpuSeconds": {
+          "n": 10,
+          "median": 0.0029304790000000414,
+          "min": 0.0021652500000000074,
+          "max": 0.004011082999999971
+        },
+        "cumulativeCpuSeconds": {
+          "n": 10,
+          "median": 0.3236931035,
+          "min": 0.303436291,
+          "max": 0.352530708
+        },
+        "idleWindowMs": {
+          "n": 10,
+          "median": 1927.5,
+          "min": 1914,
+          "max": 1933
+        },
+        "saveAckMs": {
+          "n": 10,
+          "median": 12.309854499995708,
+          "min": 10.752291999997396,
+          "max": 17.343916999998328
+        },
+        "saveMs": {
+          "n": 10,
+          "median": 274.21502099998906,
+          "min": 268.5588749999988,
+          "max": 288.91720799996983
+        }
+      }
+    }
+  ]
+}

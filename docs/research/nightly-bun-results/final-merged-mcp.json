@@ -1,0 +1,284 @@
+{
+  "version": 1,
+  "interrupted": false,
+  "batchClosed": false,
+  "complete": true,
+  "cells": [
+    {
+      "arm": "baseline",
+      "clients": 5,
+      "n": 10,
+      "missing": 0,
+      "metrics": {
+        "cpuSecondsCumulative": {
+          "median": 0.9778094345,
+          "min": 0.938032538,
+          "max": 1.373724246
+        },
+        "cpuSecondsWindow": {
+          "median": 0.015556332500000047,
+          "min": 0.011876584000000023,
+          "max": 0.020728750000000185
+        },
+        "footprintMaxMiB": {
+          "median": 221.45176696777344,
+          "min": 221.24085235595703,
+          "max": 222.25629425048828
+        },
+        "footprintMedianMiB": {
+          "median": 221.37364196777344,
+          "min": 221.16272735595703,
+          "max": 222.17816925048828
+        },
+        "initMaxMs": {
+          "median": 120,
+          "min": 116,
+          "max": 267
+        },
+        "initMedianMs": {
+          "median": 119,
+          "min": 115,
+          "max": 201
+        },
+        "processes": {
+          "median": 5,
+          "min": 5,
+          "max": 5
+        },
+        "rssMaxMiB": {
+          "median": 612.078125,
+          "min": 611.796875,
+          "max": 612.546875
+        },
+        "rssMedianMiB": {
+          "median": 612,
+          "min": 611.71875,
+          "max": 612.46875
+        },
+        "rssPerClientMiB": {
+          "median": 122.4,
+          "min": 122.34375,
+          "max": 122.49375
+        }
+      }
+    },
+    {
+      "arm": "candidate",
+      "clients": 5,
+      "n": 10,
+      "missing": 0,
+      "metrics": {
+        "cpuSecondsCumulative": {
+          "median": 0.5054988300000001,
+          "min": 0.466831747,
+          "max": 0.629275664
+        },
+        "cpuSecondsWindow": {
+          "median": 0.094478687,
+          "min": 0.08866495900000004,
+          "max": 0.17355462299999996
+        },
+        "footprintMaxMiB": {
+          "median": 181.48015594482422,
+          "min": 180.6442413330078,
+          "max": 181.61296844482422
+        },
+        "footprintMedianMiB": {
+          "median": 164.45671844482422,
+          "min": 163.6286163330078,
+          "max": 164.70669555664062
+        },
+        "initMaxMs": {
+          "median": 38.5,
+          "min": 37,
+          "max": 76
+        },
+        "initMedianMs": {
+          "median": 37,
+          "min": 35,
+          "max": 66
+        },
+        "processes": {
+          "median": 5,
+          "min": 5,
+          "max": 5
+        },
+        "rssMaxMiB": {
+          "median": 332.90625,
+          "min": 332.15625,
+          "max": 335.140625
+        },
+        "rssMedianMiB": {
+          "median": 332.890625,
+          "min": 332.125,
+          "max": 335.09375
+        },
+        "rssPerClientMiB": {
+          "median": 66.578125,
+          "min": 66.425,
+          "max": 67.01875
+        }
+      }
+    },
+    {
+      "arm": "baseline",
+      "clients": 1,
+      "n": 10,
+      "missing": 0,
+      "metrics": {
+        "cpuSecondsCumulative": {
+          "median": 0.19489474950000002,
+          "min": 0.162706958,
+          "max": 0.384479999
+        },
+        "cpuSecondsWindow": {
+          "median": 0.0028880215000000042,
+          "min": 0.0022814989999999924,
+          "max": 0.004529000000000005
+        },
+        "footprintMaxMiB": {
+          "median": 44.32158279418945,
+          "min": 44.157508850097656,
+          "max": 44.470054626464844
+        },
+        "footprintMedianMiB": {
+          "median": 44.30595779418945,
+          "min": 44.141883850097656,
+          "max": 44.454429626464844
+        },
+        "initMaxMs": {
+          "median": 119,
+          "min": 103,
+          "max": 356
+        },
+        "initMedianMs": {
+          "median": 119,
+          "min": 103,
+          "max": 356
+        },
+        "processes": {
+          "median": 1,
+          "min": 1,
+          "max": 1
+        },
+        "rssMaxMiB": {
+          "median": 122.375,
+          "min": 120.953125,
+          "max": 122.5625
+        },
+        "rssMedianMiB": {
+          "median": 122.359375,
+          "min": 120.9375,
+          "max": 122.546875
+        },
+        "rssPerClientMiB": {
+          "median": 122.359375,
+          "min": 120.9375,
+          "max": 122.546875
+        }
+      }
+    },
+    {
+      "arm": "candidate",
+      "clients": 1,
+      "n": 10,
+      "missing": 0,
+      "metrics": {
+        "cpuSecondsCumulative": {
+          "median": 0.08578077049999999,
+          "min": 0.08029125,
+          "max": 0.134571541
+        },
+        "cpuSecondsWindow": {
+          "median": 0.0167509375,
+          "min": 0.015586958999999997,
+          "max": 0.018531041999999984
+        },
+        "footprintMaxMiB": {
+          "median": 36.250732421875,
+          "min": 36.063209533691406,
+          "max": 37.078857421875
+        },
+        "footprintMedianMiB": {
+          "median": 32.926513671875,
+          "min": 32.656959533691406,
+          "max": 33.719482421875
+        },
+        "initMaxMs": {
+          "median": 35.5,
+          "min": 32,
+          "max": 99
+        },
+        "initMedianMs": {
+          "median": 35.5,
+          "min": 32,
+          "max": 99
+        },
+        "processes": {
+          "median": 1,
+          "min": 1,
+          "max": 1
+        },
+        "rssMaxMiB": {
+          "median": 66.46875,
+          "min": 66.265625,
+          "max": 66.765625
+        },
+        "rssMedianMiB": {
+          "median": 66.4609375,
+          "min": 66.25,
+          "max": 66.75
+        },
+        "rssPerClientMiB": {
+          "median": 66.4609375,
+          "min": 66.25,
+          "max": 66.75
+        }
+      }
+    }
+  ],
+  "arms": {
+    "baseline": {
+      "kind": "app",
+      "buildId": "266eae9c49f1b00eb731f797839eaa72b0791b5cb03b67ec14ba93e3b00ae266",
+      "sourceHash": "ff0659e7226c6e77e3b834e89de0840808e3e4e6688c5dd610f1f3f61fa96d01",
+      "runtime": {
+        "schema": "B",
+        "server": "node",
+        "mcp": "node",
+        "bun": null,
+        "mcpBinary": "server/mcp.mjs",
+        "mcpArgs": [],
+        "backendBinary": null
+      },
+      "env": {}
+    },
+    "candidate": {
+      "kind": "app",
+      "buildId": "05481179abd4734c42ac01edafe622de4d3031c8a656d624212507faf69fe6d1",
+      "sourceHash": "ff0659e7226c6e77e3b834e89de0840808e3e4e6688c5dd610f1f3f61fa96d01",
+      "runtime": {
+        "schema": "D",
+        "server": "bun",
+        "mcp": "bun",
+        "bun": "1.5.0",
+        "mcpBinary": "server/jav-backend",
+        "mcpArgs": [
+          "mcp"
+        ],
+        "backendBinary": "server/jav-backend"
+      },
+      "env": {}
+    }
+  },
+  "qualificationCommit": "aacd3871c8601644ee7eb829023f6465ea20a0d1",
+  "mergedBase": "d6b20087ccae943e0864cf25760df8daac69e19d",
+  "rendererHash": "9fa46d5fcff75c649ba53105a580529895eba4afb54735c9541d3486107e7c1b",
+  "ledger": {
+    "total": 46,
+    "valid": 44,
+    "rejected": 2,
+    "validWarmups": 4,
+    "warmupAttempts": 5
+  }
+}

@@ -127,6 +127,8 @@ if (pause && process.argv[1]?.endsWith("/scripts/check-web-capture.ts")) {
       env: {
         ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("JAV_"))),
         NODE_OPTIONS: `--import=${pathToFileURL(preload).href}`,
+        // Bun no aplica `--import` de NODE_OPTIONS; su equivalente heredado por los nietos es BUN_OPTIONS.
+        BUN_OPTIONS: `--preload=${preload}`,
         CHROME_PATH: chromePath,
         TMPDIR: tmp,
       },

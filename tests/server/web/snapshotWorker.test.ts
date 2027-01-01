@@ -73,8 +73,11 @@ function importGraph(entry: string): { files: string[]; external: Map<string, st
 
 test("snapshotWorker solo importa core y node:worker_threads (también transitivamente)", () => {
   const { files, external } = importGraph(WORKER);
-  // Además del propio archivo, solo `core/`: nada de `server/` (ni el pool, ni CDP, ni fuentes).
-  const outside = files.filter((f) => f !== WORKER && !f.startsWith(join(SRC, "core") + "/"));
+  // Además del propio archivo y del protocolo inerte, solo `core/`: nada más de `server/` (ni el pool, ni CDP, ni
+  // fuentes). El protocolo se recorre igual que el resto: sus importaciones entran en `files` y se comprueban.
+  const PROTOCOL = join(SRC, "server", "web", "decoderProtocol.ts");
+  assert.ok(files.includes(PROTOCOL), "el hilo usa el protocolo inerte");
+  const outside = files.filter((f) => f !== WORKER && f !== PROTOCOL && !f.startsWith(join(SRC, "core") + "/"));
   assert.deepEqual(outside.map((f) => relative(ROOT, f)), []);
   assert.ok(files.some((f) => f.endsWith("snapshotRead.ts")), "el hilo usa el lector hostil");
   // Módulos de Node: solo `worker_threads`, y solo en el punto de entrada.

@@ -1,0 +1,22 @@
+{
+  "artifact_path": "docs/plans/2026-12-31-2227-feat-nightly-bun-completion-plan.md",
+  "artifact_sha256": "da4de384da48f300aca6188a59edcbaccb5404cdc7047926251ff7519732bace",
+  "confidence_check": {
+    "depth": "Deep",
+    "result": "passed",
+    "basis": "Requirements traced to eight dependency-ordered units; repository seams and upstream merge checked; native permission/bytecode behavior explicitly deferred to bounded execution proofs; settled decisions preserved.",
+    "remaining_execution_risks": [
+      "Native utility-process permission support",
+      "Native target bytecode and dependency support",
+      "Final complete suite and package parity",
+      "Fresh-copy startup attribution and upper-bound accounting"
+    ]
+  },
+  "fixes_applied": 0,
+  "proposed_fixes_count": 0,
+  "decisions_count": 0,
+  "fyi_count": 0,
+  "skipped_reason": "skill_unreachable",
+  "skipped_detail": "No normal skill-invocation tool is exposed in this harness; the delegated task prohibits subagents. ce-doc-review did not run. Parent must invoke its non-interactive review or independently review the plan before treating it as reviewed.",
+  "settled_decision_conflicts": []
+}

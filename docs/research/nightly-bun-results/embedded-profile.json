@@ -1,0 +1,182 @@
+[
+  {
+    "arm": "node",
+    "mode": "server",
+    "round": 1,
+    "valid": true,
+    "metrics": {
+      "readyMs": 211.17979200000264,
+      "cpuToReadySeconds": 0.241076291,
+      "cpuReadyReadDelayMs": 20.46691699999792,
+      "rssMiB": 135.75,
+      "footprintMiB": 63.813758850097656,
+      "idleCpuSeconds": 0,
+      "cumulativeCpuSeconds": 0.241385125,
+      "idleWindowMs": 1929,
+      "saveAckMs": 12.363416000000143,
+      "saveMs": 314.05558299999757
+    },
+    "descendants": [
+      {
+        "pid": 98128,
+        "startUs": 1798768670363910
+      }
+    ],
+    "leftovers": 0,
+    "stderr": "PROFILE body uptimeMs 76.036083\nPROFILE before store.init 62.96349999999998\nPROFILE after store.init 76.750958\nPROFILE before attachments.init 76.82095799999999\nPROFILE after attachments.init 77.06887499999999\nPROFILE before agents.init 78.256167\nPROFILE after agents.init 78.501292\nPROFILE before shares.init 78.58391699999999\nPROFILE after shares.init 78.863292\nPROFILE before teams.init 79.70987499999998\nPROFILE after teams.init 79.9965\nPROFILE before peerPorts.ready 80.5625\nPROFILE after peerPorts.ready 80.581083\nPROFILE before branchStore.init 81.453542\nPROFILE after branchStore.init 81.577875\n",
+    "root": {
+      "pid": 98128,
+      "startUs": 1798768670363910
+    }
+  },
+  {
+    "arm": "node",
+    "mode": "server",
+    "round": 1,
+    "valid": true,
+    "metrics": {
+      "readyMs": 201.26745899999878,
+      "cpuToReadySeconds": 0.232663291,
+      "cpuReadyReadDelayMs": 18.859333000000333,
+      "rssMiB": 135.609375,
+      "footprintMiB": 63.98561096191406,
+      "idleCpuSeconds": 0,
+      "cumulativeCpuSeconds": 0.232945957,
+      "idleWindowMs": 1930,
+      "saveAckMs": 13.208667000002606,
+      "saveMs": 308.1123750000006
+    },
+    "descendants": [
+      {
+        "pid": 98137,
+        "startUs": 1798768674999510
+      }
+    ],
+    "leftovers": 0,
+    "stderr": "PROFILE body uptimeMs 70.906541\nPROFILE before store.init 61.80891700000001\nPROFILE after store.init 75.03116700000001\nPROFILE before attachments.init 75.103375\nPROFILE after attachments.init 75.32512499999999\nPROFILE before agents.init 76.486584\nPROFILE after agents.init 76.73012499999999\nPROFILE before shares.init 76.816\nPROFILE after shares.init 77.13495900000001\nPROFILE before teams.init 78.07137499999999\nPROFILE after teams.init 78.35012499999999\nPROFILE before peerPorts.ready 78.975334\nPROFILE after peerPorts.ready 78.99087499999999\nPROFILE before branchStore.init 79.89904200000001\nPROFILE after branchStore.init 80.05616699999999\n",
+    "root": {
+      "pid": 98137,
+      "startUs": 1798768674999510
+    }
+  },
+  {
+    "arm": "node",
+    "mode": "server",
+    "round": 1,
+    "valid": true,
+    "metrics": {
+      "readyMs": 204.1255420000016,
+      "cpuToReadySeconds": 0.235143416,
+      "cpuReadyReadDelayMs": 20.598833000000013,
+      "rssMiB": 135.640625,
+      "footprintMiB": 63.87621307373047,
+      "idleCpuSeconds": 0.00027125000000000066,
+      "cumulativeCpuSeconds": 0.235892249,
+      "idleWindowMs": 1963,
+      "saveAckMs": 16.384667000002082,
+      "saveMs": 328.4329170000019
+    },
+    "descendants": [
+      {
+        "pid": 98150,
+        "startUs": 1798768679615319
+      }
+    ],
+    "leftovers": 0,
+    "stderr": "PROFILE body uptimeMs 71.170208\nPROFILE before store.init 60.37233300000001\nPROFILE after store.init 74.05020800000001\nPROFILE before attachments.init 74.122708\nPROFILE after attachments.init 74.36329099999999\nPROFILE before agents.init 75.66908300000001\nPROFILE after agents.init 75.919291\nPROFILE before shares.init 76.023791\nPROFILE after shares.init 76.34933300000002\nPROFILE before teams.init 77.294041\nPROFILE after teams.init 77.759\nPROFILE before peerPorts.ready 78.84766599999999\nPROFILE after peerPorts.ready 78.872708\nPROFILE before branchStore.init 80.37891599999999\nPROFILE after branchStore.init 80.57954099999999\n",
+    "root": {
+      "pid": 98150,
+      "startUs": 1798768679615319
+    }
+  },
+  {
+    "arm": "compile",
+    "mode": "server",
+    "round": 1,
+    "valid": true,
+    "metrics": {
+      "readyMs": 1308.8508749999964,
+      "cpuToReadySeconds": 0.392184624,
+      "cpuReadyReadDelayMs": 26.25104200000351,
+      "rssMiB": 151.390625,
+      "footprintMiB": 65.64142608642578,
+      "idleCpuSeconds": 0.002541667000000025,
+      "cumulativeCpuSeconds": 0.401478249,
+      "idleWindowMs": 1915,
+      "saveAckMs": 11.932874999998603,
+      "saveMs": 274.5289170000033
+    },
+    "descendants": [
+      {
+        "pid": 98196,
+        "startUs": 1798768684435542
+      }
+    ],
+    "leftovers": 0,
+    "stderr": "PROFILE body uptimeMs 187.711083\nPROFILE before store.init 77.84845799999997\nPROFILE after store.init 98.022166\nPROFILE before attachments.init 98.06341599999999\nPROFILE after attachments.init 99.75808299999997\nPROFILE before agents.init 101.764666\nPROFILE after agents.init 102.30012500000001\nPROFILE before shares.init 102.50112499999997\nPROFILE after shares.init 103.55712500000001\nPROFILE before teams.init 104.18274999999997\nPROFILE after teams.init 104.76216600000001\nPROFILE before peerPorts.ready 105.462208\nPROFILE after peerPorts.ready 105.49170799999999\nPROFILE before branchStore.init 106.68549999999996\nPROFILE after branchStore.init 106.87508299999999\n",
+    "root": {
+      "pid": 98196,
+      "startUs": 1798768684435542
+    }
+  },
+  {
+    "arm": "compile",
+    "mode": "server",
+    "round": 1,
+    "valid": true,
+    "metrics": {
+      "readyMs": 279.6128749999989,
+      "cpuToReadySeconds": 0.340854541,
+      "cpuReadyReadDelayMs": 21.000040999999328,
+      "rssMiB": 149.078125,
+      "footprintMiB": 65.6726303100586,
+      "idleCpuSeconds": 0.0022603330000000033,
+      "cumulativeCpuSeconds": 0.351208499,
+      "idleWindowMs": 1932,
+      "saveAckMs": 11.448583999997936,
+      "saveMs": 272.57758399999875
+    },
+    "descendants": [
+      {
+        "pid": 98346,
+        "startUs": 1798768690115182
+      }
+    ],
+    "leftovers": 0,
+    "stderr": "PROFILE body uptimeMs 173.479916\nPROFILE before store.init 67.94216600000001\nPROFILE after store.init 84.40729100000001\nPROFILE before attachments.init 84.46604099999999\nPROFILE after attachments.init 84.76599999999999\nPROFILE before agents.init 86.011833\nPROFILE after agents.init 86.36208300000001\nPROFILE before shares.init 86.46754100000001\nPROFILE after shares.init 86.8375\nPROFILE before teams.init 87.33179100000004\nPROFILE after teams.init 87.71562500000002\nPROFILE before peerPorts.ready 88.23683300000002\nPROFILE after peerPorts.ready 88.245083\nPROFILE before branchStore.init 89.11558299999999\nPROFILE after branchStore.init 89.31825\n",
+    "root": {
+      "pid": 98346,
+      "startUs": 1798768690115182
+    }
+  },
+  {
+    "arm": "compile",
+    "mode": "server",
+    "round": 1,
+    "valid": true,
+    "metrics": {
+      "readyMs": 279.1090420000037,
+      "cpuToReadySeconds": 0.340901291,
+      "cpuReadyReadDelayMs": 21.75733300000138,
+      "rssMiB": 148.984375,
+      "footprintMiB": 67.1413803100586,
+      "idleCpuSeconds": 0.0021516670000000238,
+      "cumulativeCpuSeconds": 0.350567208,
+      "idleWindowMs": 1929,
+      "saveAckMs": 11.103541000004043,
+      "saveMs": 272.3759160000045
+    },
+    "descendants": [
+      {
+        "pid": 98352,
+        "startUs": 1798768694758861
+      }
+    ],
+    "leftovers": 0,
+    "stderr": "PROFILE body uptimeMs 176.254959\nPROFILE before store.init 65.432208\nPROFILE after store.init 81.51420799999997\nPROFILE before attachments.init 81.54687499999997\nPROFILE after attachments.init 81.803125\nPROFILE before agents.init 83.060167\nPROFILE after agents.init 83.42949999999999\nPROFILE before shares.init 83.54770799999997\nPROFILE after shares.init 83.95529200000001\nPROFILE before teams.init 84.47495799999999\nPROFILE after teams.init 84.91024999999999\nPROFILE before peerPorts.ready 85.47795799999997\nPROFILE after peerPorts.ready 85.48641699999999\nPROFILE before branchStore.init 86.33070799999999\nPROFILE after branchStore.init 86.51191700000001\n",
+    "root": {
+      "pid": 98352,
+      "startUs": 1798768694758861
+    }
+  }
+]
